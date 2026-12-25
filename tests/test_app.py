@@ -86,6 +86,54 @@ def test_history_list_shows_past_projects(client):
     assert f"/?project_id={project_id}" in page.get_data(as_text=True)
 
 
+def test_api_test_page(client):
+    response = client.get("/api-test")
+    assert response.status_code == 200
+    assert "接口测试" in response.get_data(as_text=True)
+
+
+def test_run_api_success(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(
+        app_module, "execute_api_request", lambda url, method: (200, 123)
+    )
+    response = client.post(
+        "/api-test/run",
+        data={"url": "https://example.com/api", "method": "GET"},
+    )
+    assert response.status_code == 302
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "example.com/api" in body
+    assert "通过" in body
+
+
+def test_run_api_connection_error(client, monkeypatch):
+    import app as app_module
+    import requests as requests_lib
+
+    def fail(url, method):
+        raise requests_lib.exceptions.ConnectionError("connection refused")
+
+    monkeypatch.setattr(app_module, "execute_api_request", fail)
+    response = client.post(
+        "/api-test/run",
+        data={"url": "https://example.com/api", "method": "POST"},
+    )
+    assert response.status_code == 302
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "失败" in body
+    assert "connection refused" in body
+
+
+def test_invalid_api_url_rejected(client):
+    response = client.post(
+        "/api-test/run", data={"url": "ftp://bad", "method": "GET"}
+    )
+    assert response.status_code == 302
+    assert "/api-test" in response.headers["Location"]
+
+
 def test_load_knowledge_reads_reference_books():
     entries = load_knowledge()
     assert len(entries) >= 1

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>接口测试 · 测例工坊</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="page-shell">
+        <header class="hero">
+            <span class="eyebrow">API TEST RUNNER</span>
+            <h1>接口测试</h1>
+            <p>绕过页面，直接对"后厨传菜窗口"发请求，验证真实响应。</p>
+        </header>
+
+        <nav class="main-nav">
+            <a href="{{ url_for('index') }}">用例生成</a>
+            <a class="active" href="{{ url_for('api_test') }}">接口测试</a>
+        </nav>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}<div class="notice success">{{ messages[0] }}</div>{% endif %}
+        {% endwith %}
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">01</span>
+                <div><h2>发起一次接口请求</h2><p>填 http:// 或 https:// 开头的地址；服务器回应 2xx 视为通过。</p></div>
+            </div>
+            <form action="{{ url_for('run_api_test') }}" method="post" class="api-form">
+                <select name="method" class="method-select" aria-label="请求方式">
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                </select>
+                <input name="url" required placeholder="https://httpbin.org/status/200">
+                <button class="primary" type="submit">执行测试</button>
+            </form>
+            <div class="stat-row">
+                <div class="stat-card"><b>{{ stats['total'] }}</b><span>总执行次数</span></div>
+                <div class="stat-card"><b>{{ stats['passed'] }}</b><span>通过次数</span></div>
+                <div class="stat-card"><b>{% if stats['total'] %}{{ ((stats['passed'] / stats['total'] * 100) | round(0) | int) }}{% else %}0{% endif %}%</b><span>通过率</span></div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">02</span>
+                <div><h2>执行记录</h2><p>最近 50 条，全部来自真实请求。</p></div>
+            </div>
+            {% if runs %}
+            <div class="table-wrap">
+                <table class="run-table">
+                    <thead>
+                        <tr><th>时间</th><th>方式</th><th>地址</th><th>状态码</th><th>耗时</th><th>结果</th><th>备注</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for run in runs %}
+                        <tr>
+                            <td>{{ run['created_at'] }}</td>
+                            <td>{{ run['method'] }}</td>
+                            <td class="url-cell">{{ run['url'] }}</td>
+                            <td>{{ run['status_code'] if run['status_code'] else '—' }}</td>
+                            <td>{{ (run['response_ms'] ~ ' ms') if run['response_ms'] is not none else '—' }}</td>
+                            <td>{% if run['passed'] %}<span class="tag-pass">通过</span>{% else %}<span class="tag-fail">失败</span>{% endif %}</td>
+                            <td class="note-cell">{{ run['error'] or '' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="empty-tip">还没有执行记录，先发起一次请求。</p>
+            {% endif %}
+        </section>
+        <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
+    </main>
+</body>
+</html>

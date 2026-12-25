@@ -3,8 +3,11 @@ import io
 import json
 import os
 import sqlite3
+import time
 import urllib.error
 import urllib.request
+
+import requests
 
 from dotenv import load_dotenv
 from flask import (
@@ -162,7 +165,57 @@ def create_app(test_config=None):
             },
         )
 
+    @app.get("/api-test")
+    def api_test():
+        db = get_db()
+        runs = db.execute(
+            "SELECT * FROM api_runs ORDER BY id DESC LIMIT 50"
+        ).fetchall()
+        stats = db.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(passed), 0) AS passed FROM api_runs"
+        ).fetchone()
+        return render_template("api.html", runs=runs, stats=stats)
+
+    @app.post("/api-test/run")
+    def run_api_test():
+        url = request.form.get("url", "").strip()
+        method = request.form.get("method", "GET").strip().upper()
+        if not url.lower().startswith(("http://", "https://")):
+            flash("接口地址必须以 http:// 或 https:// 开头。")
+            return redirect(url_for("api_test"))
+        if method not in ("GET", "POST"):
+            flash("目前仅支持 GET 和 POST 请求。")
+            return redirect(url_for("api_test"))
+        status_code = None
+        elapsed_ms = None
+        passed = 0
+        error = None
+        try:
+            status_code, elapsed_ms = execute_api_request(url, method)
+            passed = 1 if 200 <= status_code < 300 else 0
+        except requests.RequestException as exc:
+            error = str(exc)[:200]
+        db = get_db()
+        db.execute(
+            """
+            INSERT INTO api_runs
+                (url, method, status_code, response_ms, passed, error)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (url, method, status_code, elapsed_ms, passed, error),
+        )
+        db.commit()
+        flash("接口测试执行完成。" if error is None else "接口测试执行失败。")
+        return redirect(url_for("api_test"))
+
     return app
+
+
+def execute_api_request(url, method):
+    start = time.perf_counter()
+    response = requests.request(method, url, timeout=10)
+    elapsed_ms = int((time.perf_counter() - start) * 1000)
+    return response.status_code, elapsed_ms
 
 
 def get_db():
@@ -189,6 +242,16 @@ def init_db():
             steps TEXT NOT NULL,
             expected TEXT NOT NULL,
             FOREIGN KEY (project_id) REFERENCES projects (id)
+        );
+        CREATE TABLE IF NOT EXISTS api_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url TEXT NOT NULL,
+            method TEXT NOT NULL,
+            status_code INTEGER,
+            response_ms INTEGER,
+            passed INTEGER NOT NULL,
+            error TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """
     )

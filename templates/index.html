@@ -14,6 +14,11 @@
             <p>把功能需求变成可编辑、可导出的测试用例。</p>
         </header>
 
+        <nav class="main-nav">
+            <a class="active" href="{{ url_for('index') }}">用例生成</a>
+            <a href="{{ url_for('api_test') }}">接口测试</a>
+        </nav>
+
         {% with messages = get_flashed_messages() %}
             {% if messages %}<div class="notice success">{{ messages[0] }}</div>{% endif %}
         {% endwith %}
