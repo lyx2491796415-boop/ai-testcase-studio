@@ -19,6 +19,23 @@
         {% endwith %}
         {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
 
+        {% if projects %}
+        <section class="panel history-panel">
+            <details>
+                <summary>历史项目（{{ projects|length }}）</summary>
+                <ul class="history-list">
+                    {% for item in projects %}
+                    <li>
+                        <a href="{{ url_for('index', project_id=item['id']) }}">
+                            <span class="history-id">#{{ item['id'] }}</span>{{ item['requirement'][:30] }}{{ '…' if item['requirement']|length > 30 }}
+                        </a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </details>
+        </section>
+        {% endif %}
+
         <section class="panel requirement-panel">
             <div class="section-heading">
                 <span class="step">01</span>

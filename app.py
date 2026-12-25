@@ -21,7 +21,7 @@ from flask import (
 
 load_dotenv()
 
-
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 
 
@@ -58,7 +58,12 @@ def create_app(test_config=None):
                 "SELECT * FROM test_cases WHERE project_id = ? ORDER BY id",
                 (project["id"],),
             ).fetchall()
-        return render_template("index.html", project=project, cases=cases)
+        projects = db.execute(
+            "SELECT id, requirement FROM projects ORDER BY id DESC"
+        ).fetchall()
+        return render_template(
+            "index.html", project=project, cases=cases, projects=projects
+        )
 
     @app.post("/generate")
     def generate():
@@ -190,6 +195,25 @@ def init_db():
     db.commit()
 
 
+def load_knowledge():
+    knowledge_dir = os.path.join(BASE_DIR, "knowledge")
+    if not os.path.isdir(knowledge_dir):
+        return []
+    entries = []
+    for filename in sorted(os.listdir(knowledge_dir)):
+        if not filename.endswith(".txt"):
+            continue
+        path = os.path.join(knowledge_dir, filename)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                content = handle.read().strip()
+        except OSError:
+            continue
+        if content:
+            entries.append(content)
+    return entries
+
+
 def generate_cases(requirement):
     if current_app.config.get("AI_TESTCASE_MOCK"):
         return [
@@ -220,13 +244,24 @@ def generate_cases(requirement):
             "并填入 DASHSCOPE_API_KEY；不要把密钥发到聊天中。"
         )
 
+    knowledge = load_knowledge()
     prompt = (
         "你是软件测试工程师。根据需求生成 8 至 12 条可执行测试用例，"
         "覆盖正常、边界、异常场景，不要编造需求未说明的确定规则。"
         "只返回 JSON，格式为 {\"cases\": [{\"title\": \"\", "
         "\"category\": \"\", \"steps\": \"\", \"expected\": \"\"}]}。"
-        f"\n需求如下：\n{requirement}"
     )
+    if knowledge:
+        knowledge_block = "\n\n".join(
+            f"【参考书 {i}】\n{text}" for i, text in enumerate(knowledge, 1)
+        )
+        prompt += (
+            "\n\n优先运用参考书中的测试方法设计用例，"
+            "并在 category 里标注所用方法名，"
+            "需求没有涉及的方法不要生硬套用。"
+            f"\n{knowledge_block}"
+        )
+    prompt += f"\n\n需求如下：\n{requirement}"
     body = json.dumps(
         {
             "model": "qwen-plus",

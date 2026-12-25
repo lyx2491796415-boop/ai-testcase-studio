@@ -3,7 +3,7 @@ import io
 
 import pytest
 
-from app import create_app, get_db
+from app import create_app, get_db, load_knowledge
 
 
 @pytest.fixture()
@@ -76,6 +76,20 @@ def test_export_csv(client):
     rows = list(csv.reader(io.StringIO(content)))
     assert rows[0] == ["用例标题", "场景类型", "操作步骤", "预期结果"]
     assert len(rows) == 4
+
+
+def test_history_list_shows_past_projects(client):
+    project_id = create_project(client)
+    page = client.get("/")
+    assert "历史项目" in page.get_data(as_text=True)
+    assert "正确手机号和密码可以登录" in page.get_data(as_text=True)
+    assert f"/?project_id={project_id}" in page.get_data(as_text=True)
+
+
+def test_load_knowledge_reads_reference_books():
+    entries = load_knowledge()
+    assert len(entries) >= 1
+    assert any("边界值分析" in entry for entry in entries)
 
 
 def test_missing_api_key_returns_clear_error(app, client, monkeypatch):
