@@ -1,0 +1,284 @@
+import csv
+import io
+import json
+import os
+import sqlite3
+import urllib.error
+import urllib.request
+
+from dotenv import load_dotenv
+from flask import (
+    Flask,
+    Response,
+    current_app,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+
+load_dotenv()
+
+
+BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+
+
+def create_app(test_config=None):
+    app = Flask(__name__)
+    app.config.from_mapping(
+        SECRET_KEY=os.getenv("FLASK_SECRET_KEY", "local-development-only"),
+        DATABASE=os.path.join(app.instance_path, "testcase_studio.db"),
+        AI_TESTCASE_MOCK=os.getenv("AI_TESTCASE_MOCK") == "1",
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    os.makedirs(app.instance_path, exist_ok=True)
+
+    with app.app_context():
+        init_db()
+
+    @app.get("/")
+    def index():
+        project_id = request.args.get("project_id", type=int)
+        db = get_db()
+        if project_id:
+            project = db.execute(
+                "SELECT * FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+        else:
+            project = db.execute(
+                "SELECT * FROM projects ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        cases = []
+        if project:
+            cases = db.execute(
+                "SELECT * FROM test_cases WHERE project_id = ? ORDER BY id",
+                (project["id"],),
+            ).fetchall()
+        return render_template("index.html", project=project, cases=cases)
+
+    @app.post("/generate")
+    def generate():
+        requirement = request.form.get("requirement", "").strip()
+        if not requirement:
+            return render_template(
+                "index.html",
+                project=None,
+                cases=[],
+                error="请先输入需要测试的功能需求。",
+            ), 400
+        try:
+            cases = generate_cases(requirement)
+        except (RuntimeError, ValueError) as exc:
+            return render_template(
+                "index.html",
+                project=None,
+                cases=[],
+                requirement=requirement,
+                error=str(exc),
+            ), 400
+
+        db = get_db()
+        cursor = db.execute(
+            "INSERT INTO projects (requirement) VALUES (?)", (requirement,)
+        )
+        project_id = cursor.lastrowid
+        for case in cases:
+            db.execute(
+                """
+                INSERT INTO test_cases
+                    (project_id, title, category, steps, expected)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    project_id,
+                    case["title"],
+                    case["category"],
+                    case["steps"],
+                    case["expected"],
+                ),
+            )
+        db.commit()
+        return redirect(url_for("index", project_id=project_id))
+
+    @app.post("/projects/<int:project_id>/cases")
+    def save_cases(project_id):
+        db = get_db()
+        case_ids = request.form.getlist("case_id")
+        titles = request.form.getlist("title")
+        categories = request.form.getlist("category")
+        steps = request.form.getlist("steps")
+        expected_results = request.form.getlist("expected")
+        for index, case_id in enumerate(case_ids):
+            db.execute(
+                """
+                UPDATE test_cases
+                SET title = ?, category = ?, steps = ?, expected = ?
+                WHERE id = ? AND project_id = ?
+                """,
+                (
+                    titles[index].strip(),
+                    categories[index].strip(),
+                    steps[index].strip(),
+                    expected_results[index].strip(),
+                    case_id,
+                    project_id,
+                ),
+            )
+        db.commit()
+        flash("测试用例已保存。")
+        return redirect(url_for("index", project_id=project_id))
+
+    @app.get("/projects/<int:project_id>/export")
+    def export_cases(project_id):
+        rows = get_db().execute(
+            """
+            SELECT title, category, steps, expected
+            FROM test_cases WHERE project_id = ? ORDER BY id
+            """,
+            (project_id,),
+        ).fetchall()
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["用例标题", "场景类型", "操作步骤", "预期结果"])
+        for row in rows:
+            writer.writerow([row["title"], row["category"], row["steps"], row["expected"]])
+        content = "\ufeff" + output.getvalue()
+        return Response(
+            content,
+            mimetype="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    f"attachment; filename=test-cases-{project_id}.csv"
+                )
+            },
+        )
+
+    return app
+
+
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(current_app.config["DATABASE"])
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+
+def init_db():
+    db = get_db()
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            requirement TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS test_cases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            steps TEXT NOT NULL,
+            expected TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects (id)
+        );
+        """
+    )
+    db.commit()
+
+
+def generate_cases(requirement):
+    if current_app.config.get("AI_TESTCASE_MOCK"):
+        return [
+            {
+                "title": "正确输入时功能可用",
+                "category": "正常场景",
+                "steps": "输入符合需求的数据并提交",
+                "expected": "系统按需求完成处理，无异常提示",
+            },
+            {
+                "title": "必填内容为空时给出提示",
+                "category": "异常场景",
+                "steps": "清空必填内容后提交",
+                "expected": "系统阻止提交并明确提示必填项",
+            },
+            {
+                "title": "输入处于规格边界",
+                "category": "边界场景",
+                "steps": "分别输入需求规定的临界值并提交",
+                "expected": "系统严格按照需求处理边界值",
+            },
+        ]
+
+    api_key = os.getenv("DASHSCOPE_API_KEY") or os.getenv("BAILIAN_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "尚未配置百炼 API Key。请复制 .env.example 为 .env，"
+            "并填入 DASHSCOPE_API_KEY；不要把密钥发到聊天中。"
+        )
+
+    prompt = (
+        "你是软件测试工程师。根据需求生成 8 至 12 条可执行测试用例，"
+        "覆盖正常、边界、异常场景，不要编造需求未说明的确定规则。"
+        "只返回 JSON，格式为 {\"cases\": [{\"title\": \"\", "
+        "\"category\": \"\", \"steps\": \"\", \"expected\": \"\"}]}。"
+        f"\n需求如下：\n{requirement}"
+    )
+    body = json.dumps(
+        {
+            "model": "qwen-plus",
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    http_request = urllib.request.Request(
+        BAILIAN_URL,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(http_request, timeout=60) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError("调用百炼失败，请检查网络、密钥和账户额度。") from exc
+
+    try:
+        content = payload["choices"][0]["message"]["content"]
+        cases = json.loads(content)["cases"]
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("百炼返回格式不符合预期，请稍后重试。") from exc
+    return validate_cases(cases)
+
+
+def validate_cases(cases):
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("AI 没有生成有效测试用例，请重试。")
+    validated = []
+    for case in cases[:20]:
+        if not isinstance(case, dict):
+            continue
+        item = {
+            field: str(case.get(field, "")).strip()
+            for field in ("title", "category", "steps", "expected")
+        }
+        if all(item.values()):
+            validated.append(item)
+    if not validated:
+        raise ValueError("AI 返回的测试用例字段不完整，请重试。")
+    return validated
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
