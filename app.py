@@ -236,12 +236,17 @@ def create_app(test_config=None):
         elapsed_ms = None
         passed = 0
         error = None
+        # error 列除网络异常外，也记录未通过的原因，便于报告页备注列说明失败。
         try:
             status_code, elapsed_ms = execute_api_request(url, method)
             if expected_status is not None:
                 passed = 1 if status_code == expected_status else 0
+                if not passed:
+                    error = f"预期 {expected_status}，实际 {status_code}"
             else:
                 passed = 1 if 200 <= status_code < 300 else 0
+                if not passed:
+                    error = f"实际 {status_code}，不在 2xx 通过范围"
         except requests.RequestException as exc:
             error = str(exc)[:200]
         db = get_db()

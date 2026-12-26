@@ -273,6 +273,8 @@ def test_key_color_pairs_meet_wcag_aa():
     assert _contrast(css_var("--accent"), "#ffffff") >= 4.5
     assert _contrast(css_var("--accent"), css_var("--panel")) >= 4.5
     assert _contrast(css_var("--muted"), "#f8f8f3") >= 4.5
+    assert _contrast(css_var("--accent-dark"), css_var("--panel")) >= 4.5
+    assert ".eyebrow { color: var(--accent-dark)" in css
     assert ":focus-visible" in css
 
 
@@ -346,6 +348,21 @@ def test_run_api_expected_status_mismatch(client, monkeypatch):
     body = client.get("/api-test").get_data(as_text=True)
     assert "tag-fail" in body
     assert "200" in body
+    assert "预期 200，实际 500" in body
+
+
+def test_run_api_non_2xx_without_expected_records_note(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(
+        app_module, "execute_api_request", lambda url, method: (404, 30)
+    )
+    response = client.post(
+        "/api-test/run", data={"url": "https://example.com/api", "method": "GET"}
+    )
+    assert response.status_code == 302
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "实际 404，不在 2xx 通过范围" in body
 
 
 def test_run_api_expected_status_non_numeric_rejected(app, client):
