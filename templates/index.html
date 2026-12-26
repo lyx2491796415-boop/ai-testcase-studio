@@ -95,6 +95,21 @@ form.addEventListener('submit', function () {
     button.disabled = true;
     button.textContent = 'AI 生成中，请稍等…';
 });
+
+// 用例有未保存修改时，导出 CSV / 查看报告会拿到保存前的旧数据，先提醒确认。
+(function () {
+    const caseForm = document.querySelector('.cases-panel form');
+    if (!caseForm) return;
+    let dirty = false;
+    caseForm.addEventListener('input', function () { dirty = true; });
+    caseForm.addEventListener('submit', function () { dirty = false; });
+    caseForm.addEventListener('click', function (event) {
+        const link = event.target.closest('a[href]');
+        if (link && dirty && !window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
+            event.preventDefault();
+        }
+    });
+})();
 </script>
 </body>
 </html>
