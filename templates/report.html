@@ -17,6 +17,7 @@
         <nav class="main-nav print-hidden">
             <a href="{{ url_for('index', project_id=project['id']) }}">返回用例页</a>
             <a href="{{ url_for('api_test') }}">接口测试</a>
+            <button class="primary nav-action" type="button" onclick="window.print()">打印 / 存为 PDF</button>
         </nav>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
@@ -71,8 +72,9 @@
         <section class="panel">
             <div class="section-heading">
                 <span class="step">03</span>
-                <div><h2>接口执行汇总</h2><p>来自接口测试页的全部执行记录。</p></div>
+                <div><h2>接口执行汇总</h2><p>来自接口测试页的执行记录。</p></div>
             </div>
+            <div class="notice info" role="note">以下为全站接口执行记录，不区分项目，仅作整体参考。</div>
             <div class="stat-row">
                 <div class="stat-card"><b>{{ api_stats['total'] }}</b><span>总执行次数</span></div>
                 <div class="stat-card"><b>{{ api_stats['passed'] }}</b><span>通过次数</span></div>
@@ -82,7 +84,7 @@
             <div class="table-wrap">
                 <table class="run-table">
                     <thead>
-                        <tr><th>时间</th><th>方式</th><th>地址</th><th>预期</th><th>状态码</th><th>耗时</th><th>结果</th></tr>
+                        <tr><th>时间</th><th>方式</th><th>地址</th><th>预期</th><th>状态码</th><th>耗时</th><th>结果</th><th>备注</th></tr>
                     </thead>
                     <tbody>
                         {% for run in api_runs %}
@@ -94,6 +96,7 @@
                             <td class="nowrap">{{ run['status_code'] if run['status_code'] else '—' }}</td>
                             <td class="nowrap">{{ (run['response_ms'] ~ ' ms') if run['response_ms'] is not none else '—' }}</td>
                             <td>{% if run['passed'] %}<span class="tag-pass">通过</span>{% else %}<span class="tag-fail">失败</span>{% endif %}</td>
+                            <td class="note-cell">{{ run['error'] or '' }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>

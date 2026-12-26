@@ -143,6 +143,9 @@ def test_report_page_shows_summary(client):
     assert "正确手机号和密码可以登录" in body
     assert "正确输入时功能可用" in body
     assert "用例总数" in body
+    assert "全站接口执行记录" in body
+    assert "<th>备注</th>" in body
+    assert body.count('onclick="window.print()"') == 2
 
 
 def test_report_missing_project_redirects(client):

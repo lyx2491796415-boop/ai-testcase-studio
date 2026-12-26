@@ -68,6 +68,7 @@ button, .secondary {
 .notice { margin: 16px 0; padding: 14px 18px; border-radius: 10px; }
 .notice.error { color: #84271f; background: #ffe7e0; }
 .notice.success { color: #275e3d; background: #e3f2e6; }
+.notice.info { color: #1f4a63; background: #e3eef5; }
 .history-panel details summary { cursor: pointer; font-weight: 700; }
 .history-list {
     list-style: none;
@@ -101,6 +102,7 @@ button, .secondary {
 }
 .main-nav a:hover { background: #e9ede6; color: var(--ink); }
 .main-nav a.active { color: #fff; background: var(--accent); }
+.nav-action { margin: 0 0 0 auto; padding: 8px 16px; align-self: center; white-space: nowrap; }
 .api-form { display: flex; gap: 10px; }
 .api-form .method-select { width: 110px; }
 .api-form input { flex: 1; }
