@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>测例工坊 · AI 测试用例工作台</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -62,13 +63,22 @@
                 <div><h2>复核并修改用例</h2><p>项目 #{{ project['id'] }} · 共 {{ cases|length }} 条</p></div>
             </div>
             <form action="{{ url_for('save_cases', project_id=project['id']) }}" method="post">
+                <datalist id="category-options">
+                    <option>正常场景</option>
+                    <option>边界场景</option>
+                    <option>异常场景</option>
+                    <option>边界值分析</option>
+                    <option>等价类划分</option>
+                    <option>场景法</option>
+                    <option>错误推测法</option>
+                </datalist>
                 <div class="case-list">
                     {% for case in cases %}
                     <article class="case-card">
                         <input type="hidden" name="case_id" value="{{ case['id'] }}">
                         <div class="case-topline">
                             <span class="case-number">CASE {{ '%02d'|format(loop.index) }}</span>
-                            <input class="category" name="category" value="{{ case['category'] }}" aria-label="场景类型">
+                            <input class="category" name="category" list="category-options" value="{{ case['category'] }}" aria-label="场景类型">
                         </div>
                         <input class="case-title" name="title" value="{{ case['title'] }}" aria-label="用例标题" required>
                         <div class="case-fields">

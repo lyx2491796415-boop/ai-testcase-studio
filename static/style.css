@@ -65,7 +65,7 @@ button, .secondary {
 .case-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 .case-fields label { color: var(--muted); font-size: 13px; }
 .case-fields textarea { margin-top: 6px; color: var(--ink); font-size: 14px; }
-.actions { display: flex; gap: 10px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .notice { margin: 16px 0; padding: 14px 18px; border-radius: 10px; }
 .notice.error { color: #84271f; background: #ffe7e0; }
 .notice.success { color: #275e3d; background: #e3f2e6; }
@@ -117,10 +117,14 @@ button, .secondary {
 .url-field { flex: 1; min-width: 200px; }
 .expected-field { flex: 0 0 170px; }
 .api-form button { margin-top: 0; white-space: nowrap; }
-.stat-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 20px; }
+.stat-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-top: 20px;
+}
 .stat-card {
-    flex: 1;
-    min-width: 130px;
+    min-width: 0;
     padding: 16px;
     background: #f8f8f3;
     border-radius: 14px;

@@ -276,6 +276,24 @@ def test_key_color_pairs_meet_wcag_aa():
     assert ":focus-visible" in css
 
 
+def test_favicon_is_served(client):
+    response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.mimetype == "image/svg+xml"
+
+
+def test_case_category_offers_suggestions(client):
+    project_id = create_project(client)
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert 'list="category-options"' in body
+    assert "<option>边界值分析</option>" in body
+
+
+def test_api_page_uses_plain_wording(client):
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "后厨" not in body
+
+
 def test_load_knowledge_reads_reference_books():
     entries = load_knowledge()
     assert len(entries) >= 1

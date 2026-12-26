@@ -45,6 +45,10 @@ def create_app(test_config=None):
     with app.app_context():
         init_db()
 
+    @app.get("/favicon.ico")
+    def favicon():
+        return app.send_static_file("favicon.svg")
+
     @app.get("/")
     def index():
         project_id = request.args.get("project_id", type=int)
