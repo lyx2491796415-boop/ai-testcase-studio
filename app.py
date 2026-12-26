@@ -165,6 +165,38 @@ def create_app(test_config=None):
             },
         )
 
+    @app.get("/projects/<int:project_id>/report")
+    def report(project_id):
+        db = get_db()
+        project = db.execute(
+            "SELECT * FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            flash("项目不存在，请先生成测试用例。")
+            return redirect(url_for("index"))
+        cases = db.execute(
+            "SELECT * FROM test_cases WHERE project_id = ? ORDER BY id",
+            (project_id,),
+        ).fetchall()
+        category_counts = {}
+        for case in cases:
+            count = category_counts.get(case["category"], 0)
+            category_counts[case["category"]] = count + 1
+        api_stats = db.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(passed), 0) AS passed FROM api_runs"
+        ).fetchone()
+        api_runs = db.execute(
+            "SELECT * FROM api_runs ORDER BY id DESC LIMIT 10"
+        ).fetchall()
+        return render_template(
+            "report.html",
+            project=project,
+            cases=cases,
+            category_counts=category_counts,
+            api_stats=api_stats,
+            api_runs=api_runs,
+        )
+
     @app.get("/api-test")
     def api_test():
         db = get_db()

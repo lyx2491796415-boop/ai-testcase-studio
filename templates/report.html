@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>测试报告 · 项目 #{{ project['id'] }} · 测例工坊</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="page-shell">
+        <header class="hero">
+            <span class="eyebrow">TEST REPORT</span>
+            <h1>测试报告</h1>
+            <p>项目 #{{ project['id'] }} · 生成于 {{ project['created_at'] }}</p>
+        </header>
+
+        <nav class="main-nav print-hidden">
+            <a href="{{ url_for('index', project_id=project['id']) }}">返回用例页</a>
+            <a href="{{ url_for('api_test') }}">接口测试</a>
+        </nav>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}<div class="notice success print-hidden">{{ messages[0] }}</div>{% endif %}
+        {% endwith %}
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">01</span>
+                <div><h2>被测需求</h2><p>本报告对应的功能需求原文。</p></div>
+            </div>
+            <p class="report-requirement">{{ project['requirement'] }}</p>
+        </section>
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">02</span>
+                <div><h2>用例汇总</h2><p>共 {{ cases|length }} 条用例，按场景类型统计。</p></div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-card"><b>{{ cases|length }}</b><span>用例总数</span></div>
+                {% for category, count in category_counts.items() %}
+                <div class="stat-card"><b>{{ count }}</b><span>{{ category }}</span></div>
+                {% endfor %}
+            </div>
+            {% if cases %}
+            <div class="table-wrap">
+                <table class="run-table">
+                    <thead>
+                        <tr><th>编号</th><th>用例标题</th><th>场景类型</th><th>操作步骤</th><th>预期结果</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for case in cases %}
+                        <tr>
+                            <td>CASE {{ '%02d'|format(loop.index) }}</td>
+                            <td>{{ case['title'] }}</td>
+                            <td>{{ case['category'] }}</td>
+                            <td class="note-cell">{{ case['steps'] }}</td>
+                            <td class="note-cell">{{ case['expected'] }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="empty-tip">这个项目还没有测试用例。</p>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">03</span>
+                <div><h2>接口执行汇总</h2><p>来自接口测试页的全部执行记录。</p></div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-card"><b>{{ api_stats['total'] }}</b><span>总执行次数</span></div>
+                <div class="stat-card"><b>{{ api_stats['passed'] }}</b><span>通过次数</span></div>
+                <div class="stat-card"><b>{{ ((api_stats['passed'] / api_stats['total'] * 100) | round(0) | int) if api_stats['total'] else 0 }}%</b><span>通过率</span></div>
+            </div>
+            {% if api_runs %}
+            <div class="table-wrap">
+                <table class="run-table">
+                    <thead>
+                        <tr><th>时间</th><th>方式</th><th>地址</th><th>预期</th><th>状态码</th><th>耗时</th><th>结果</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for run in api_runs %}
+                        <tr>
+                            <td>{{ run['created_at'] }}</td>
+                            <td>{{ run['method'] }}</td>
+                            <td class="url-cell">{{ run['url'] }}</td>
+                            <td>{{ run['expected_status'] if run['expected_status'] else '—' }}</td>
+                            <td>{{ run['status_code'] if run['status_code'] else '—' }}</td>
+                            <td>{{ (run['response_ms'] ~ ' ms') if run['response_ms'] is not none else '—' }}</td>
+                            <td>{% if run['passed'] %}<span class="tag-pass">通过</span>{% else %}<span class="tag-fail">失败</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="empty-tip">还没有接口执行记录，去接口测试页跑几条再看。</p>
+            {% endif %}
+        </section>
+
+        <div class="actions print-hidden">
+            <button class="primary" type="button" onclick="window.print()">打印 / 存为 PDF</button>
+        </div>
+        <footer class="print-hidden">AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
+    </main>
+</body>
+</html>

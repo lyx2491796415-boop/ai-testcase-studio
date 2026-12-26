@@ -79,6 +79,7 @@
                 <div class="actions">
                     <button class="primary" type="submit">保存修改</button>
                     <a class="secondary" href="{{ url_for('export_cases', project_id=project['id']) }}">导出 CSV</a>
+                    <a class="secondary" href="{{ url_for('report', project_id=project['id']) }}">查看测试报告</a>
                 </div>
             </form>
         </section>

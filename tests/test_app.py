@@ -134,6 +134,23 @@ def test_invalid_api_url_rejected(client):
     assert "/api-test" in response.headers["Location"]
 
 
+def test_report_page_shows_summary(client):
+    project_id = create_project(client)
+    response = client.get(f"/projects/{project_id}/report")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "测试报告" in body
+    assert "正确手机号和密码可以登录" in body
+    assert "正确输入时功能可用" in body
+    assert "用例总数" in body
+
+
+def test_report_missing_project_redirects(client):
+    response = client.get("/projects/999/report")
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/")
+
+
 def test_load_knowledge_reads_reference_books():
     entries = load_knowledge()
     assert len(entries) >= 1

@@ -136,6 +136,19 @@ button, .secondary {
 .tag-pass { color: #275e3d; background: #e3f2e6; }
 .tag-fail { color: #84271f; background: #ffe7e0; }
 .empty-tip { color: var(--muted); }
+.report-requirement {
+    margin: 0;
+    padding: 14px 18px;
+    background: #f8f8f3;
+    border-radius: 10px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+}
+@media print {
+    body { background: #fff; }
+    .print-hidden { display: none; }
+    .panel { box-shadow: none; }
+}
 @media (max-width: 650px) { .api-form { flex-direction: column; } }
 footer { padding: 20px 0; color: var(--muted); text-align: center; font-size: 13px; }
 @media (max-width: 650px) {
