@@ -189,6 +189,41 @@ def test_success_flash_keeps_success_style(app, client):
     assert 'class="notice error"' not in body
 
 
+def test_repair_mojibake_restores_gbk_percent_encoded_text():
+    from app import repair_mojibake
+
+    broken = "%D5%FD\u0237%CA\u05bb%FA%BA\u017a%CD%C3%DC%C2%EB%BF%C9%D2\u0535%C7\xbc"
+    assert repair_mojibake(broken) == "正确手机号和密码可以登录"
+
+
+def test_repair_mojibake_leaves_normal_text_untouched():
+    from app import repair_mojibake
+
+    normal = "温湿度传感器每 60 秒上报一次，湿度超过 80% 时告警。"
+    assert repair_mojibake(normal) == normal
+
+
+def test_repair_mojibake_keeps_text_it_cannot_decode():
+    from app import repair_mojibake
+
+    undecodable = "%FF%FE%FD%FC"
+    assert repair_mojibake(undecodable) == undecodable
+
+
+def test_repair_project_requirements_fixes_only_broken_rows(app):
+    from app import repair_project_requirements
+
+    broken = "%D3\xfb%A7%CA%E4%C8%EB%CA\u05bb%FA%BA\u017a%CD%C3%DC%C2%EB"
+    with app.app_context():
+        db = get_db()
+        db.execute("INSERT INTO projects (requirement) VALUES (?)", (broken,))
+        db.execute("INSERT INTO projects (requirement) VALUES (?)", ("正常需求",))
+        db.commit()
+        assert repair_project_requirements() == (1, 0)
+        rows = db.execute("SELECT requirement FROM projects ORDER BY id").fetchall()
+    assert [row["requirement"] for row in rows] == ["用户输入手机号和密码", "正常需求"]
+
+
 def test_load_knowledge_reads_reference_books():
     entries = load_knowledge()
     assert len(entries) >= 1

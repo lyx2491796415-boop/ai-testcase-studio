@@ -2,7 +2,9 @@ import csv
 import io
 import json
 import os
+import re
 import sqlite3
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -425,8 +427,70 @@ def validate_cases(cases):
     return validated
 
 
+HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+ENCODED_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2}){4,}")
+
+
+def repair_mojibake(text):
+    """还原被错误编码写入的需求文本。
+
+    成因：命令行工具把 GBK 字节按百分号编码提交，Web 层又把其中恰好合法的
+    UTF-8 片段解成了字符。这里把两类片段都还原为原始字节，再按 GBK 解码。
+    不是这种损坏形式、或无法解码时，原样返回，绝不改写正常文本。
+    """
+    if not ENCODED_RUN.search(text):
+        return text
+    raw = bytearray()
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if (
+            char == "%"
+            and index + 2 < len(text)
+            and text[index + 1] in HEX_DIGITS
+            and text[index + 2] in HEX_DIGITS
+        ):
+            raw.append(int(text[index + 1:index + 3], 16))
+            index += 3
+        else:
+            raw += char.encode("utf-8")
+            index += 1
+    try:
+        return bytes(raw).decode("gbk")
+    except UnicodeDecodeError:
+        return text
+
+
+def repair_project_requirements():
+    """修复历史项目中乱码的需求文本，返回 (已修复条数, 仍疑似乱码条数)。"""
+    db = get_db()
+    rows = db.execute("SELECT id, requirement FROM projects ORDER BY id").fetchall()
+    repaired = 0
+    unrepaired = 0
+    for row in rows:
+        fixed = repair_mojibake(row["requirement"])
+        if fixed == row["requirement"]:
+            if ENCODED_RUN.search(fixed):
+                unrepaired += 1
+            continue
+        db.execute(
+            "UPDATE projects SET requirement = ? WHERE id = ?",
+            (fixed, row["id"]),
+        )
+        repaired += 1
+    db.commit()
+    return repaired, unrepaired
+
+
 app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    if "--repair-requirements" in sys.argv:
+        with app.app_context():
+            repaired, unrepaired = repair_project_requirements()
+        print(f"已修复 {repaired} 条乱码需求。")
+        if unrepaired:
+            print(f"另有 {unrepaired} 条疑似乱码但无法自动还原，请在页面中重新录入。")
+    else:
+        app.run(debug=True)
