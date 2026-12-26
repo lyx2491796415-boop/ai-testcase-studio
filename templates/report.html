@@ -19,8 +19,10 @@
             <a href="{{ url_for('api_test') }}">接口测试</a>
         </nav>
 
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}<div class="notice success print-hidden">{{ messages[0] }}</div>{% endif %}
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+            <div class="notice {{ 'error' if category == 'error' else 'success' }} print-hidden" role="alert">{{ message }}</div>
+            {% endfor %}
         {% endwith %}
 
         <section class="panel">

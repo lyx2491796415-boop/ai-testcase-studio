@@ -137,7 +137,7 @@ def create_app(test_config=None):
                 ),
             )
         db.commit()
-        flash("测试用例已保存。")
+        flash("测试用例已保存。", "success")
         return redirect(url_for("index", project_id=project_id))
 
     @app.get("/projects/<int:project_id>/export")
@@ -172,7 +172,7 @@ def create_app(test_config=None):
             "SELECT * FROM projects WHERE id = ?", (project_id,)
         ).fetchone()
         if project is None:
-            flash("项目不存在，请先生成测试用例。")
+            flash("项目不存在，请先生成测试用例。", "error")
             return redirect(url_for("index"))
         cases = db.execute(
             "SELECT * FROM test_cases WHERE project_id = ? ORDER BY id",
@@ -218,13 +218,13 @@ def create_app(test_config=None):
             try:
                 expected_status = int(expected_status_str)
             except ValueError:
-                flash("预期状态码必须是数字，如 200、404、500。")
+                flash("预期状态码必须是数字，如 200、404、500。", "error")
                 return redirect(url_for("api_test"))
         if not url.lower().startswith(("http://", "https://")):
-            flash("接口地址必须以 http:// 或 https:// 开头。")
+            flash("接口地址必须以 http:// 或 https:// 开头。", "error")
             return redirect(url_for("api_test"))
         if method not in ("GET", "POST"):
-            flash("目前仅支持 GET 和 POST 请求。")
+            flash("目前仅支持 GET 和 POST 请求。", "error")
             return redirect(url_for("api_test"))
         status_code = None
         elapsed_ms = None
@@ -248,7 +248,10 @@ def create_app(test_config=None):
             (url, method, status_code, elapsed_ms, passed, error, expected_status),
         )
         db.commit()
-        flash("接口测试执行完成。" if error is None else "接口测试执行失败。")
+        flash(
+            "接口测试执行完成。" if error is None else "接口测试执行失败。",
+            "success" if error is None else "error",
+        )
         return redirect(url_for("api_test"))
 
     return app

@@ -151,6 +151,44 @@ def test_report_missing_project_redirects(client):
     assert response.headers["Location"].endswith("/")
 
 
+def test_error_flash_is_rendered_with_error_style(client):
+    response = client.get("/projects/999/report")
+    assert response.status_code == 302
+    body = client.get("/").get_data(as_text=True)
+    assert 'class="notice error"' in body
+    assert "项目不存在" in body
+
+
+def test_api_validation_error_flash_uses_error_style(client):
+    response = client.post(
+        "/api-test/run", data={"url": "ftp://bad", "method": "GET"}
+    )
+    assert response.status_code == 302
+    body = client.get("/api-test").get_data(as_text=True)
+    assert 'class="notice error"' in body
+
+
+def test_success_flash_keeps_success_style(app, client):
+    project_id = create_project(client)
+    with app.app_context():
+        row = get_db().execute(
+            "SELECT id FROM test_cases WHERE project_id = ?", (project_id,)
+        ).fetchone()
+    client.post(
+        f"/projects/{project_id}/cases",
+        data={
+            "case_id": [str(row["id"])],
+            "title": ["标题"],
+            "category": ["正常场景"],
+            "steps": ["步骤"],
+            "expected": ["结果"],
+        },
+    )
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert 'class="notice success"' in body
+    assert 'class="notice error"' not in body
+
+
 def test_load_knowledge_reads_reference_books():
     entries = load_knowledge()
     assert len(entries) >= 1
