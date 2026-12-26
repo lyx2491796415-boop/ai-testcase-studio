@@ -26,7 +26,7 @@
         <section class="panel">
             <div class="section-heading">
                 <span class="step">01</span>
-                <div><h2>发起一次接口请求</h2><p>填 http:// 或 https:// 开头的地址；服务器回应 2xx 视为通过。</p></div>
+                <div><h2>发起一次接口请求</h2><p>填 http:// 或 https:// 开头的地址。不填预期状态码时，2xx 视为通过；填了则按预期值判断。</p></div>
             </div>
             <form action="{{ url_for('run_api_test') }}" method="post" class="api-form">
                 <select name="method" class="method-select" aria-label="请求方式">
@@ -34,6 +34,7 @@
                     <option value="POST">POST</option>
                 </select>
                 <input name="url" required placeholder="https://httpbin.org/status/200">
+                <input name="expected_status" type="number" min="100" max="599" placeholder="预期状态码（可选）" class="expected-input">
                 <button class="primary" type="submit">执行测试</button>
             </form>
             <div class="stat-row">
@@ -52,7 +53,7 @@
             <div class="table-wrap">
                 <table class="run-table">
                     <thead>
-                        <tr><th>时间</th><th>方式</th><th>地址</th><th>状态码</th><th>耗时</th><th>结果</th><th>备注</th></tr>
+                        <tr><th>时间</th><th>方式</th><th>地址</th><th>预期</th><th>状态码</th><th>耗时</th><th>结果</th><th>备注</th></tr>
                     </thead>
                     <tbody>
                         {% for run in runs %}
@@ -60,6 +61,7 @@
                             <td>{{ run['created_at'] }}</td>
                             <td>{{ run['method'] }}</td>
                             <td class="url-cell">{{ run['url'] }}</td>
+                            <td>{{ run['expected_status'] if run['expected_status'] else '—' }}</td>
                             <td>{{ run['status_code'] if run['status_code'] else '—' }}</td>
                             <td>{{ (run['response_ms'] ~ ' ms') if run['response_ms'] is not none else '—' }}</td>
                             <td>{% if run['passed'] %}<span class="tag-pass">通过</span>{% else %}<span class="tag-fail">失败</span>{% endif %}</td>

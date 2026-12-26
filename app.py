@@ -180,6 +180,14 @@ def create_app(test_config=None):
     def run_api_test():
         url = request.form.get("url", "").strip()
         method = request.form.get("method", "GET").strip().upper()
+        expected_status_str = request.form.get("expected_status", "").strip()
+        expected_status = None
+        if expected_status_str:
+            try:
+                expected_status = int(expected_status_str)
+            except ValueError:
+                flash("预期状态码必须是数字，如 200、404、500。")
+                return redirect(url_for("api_test"))
         if not url.lower().startswith(("http://", "https://")):
             flash("接口地址必须以 http:// 或 https:// 开头。")
             return redirect(url_for("api_test"))
@@ -192,17 +200,20 @@ def create_app(test_config=None):
         error = None
         try:
             status_code, elapsed_ms = execute_api_request(url, method)
-            passed = 1 if 200 <= status_code < 300 else 0
+            if expected_status is not None:
+                passed = 1 if status_code == expected_status else 0
+            else:
+                passed = 1 if 200 <= status_code < 300 else 0
         except requests.RequestException as exc:
             error = str(exc)[:200]
         db = get_db()
         db.execute(
             """
             INSERT INTO api_runs
-                (url, method, status_code, response_ms, passed, error)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (url, method, status_code, response_ms, passed, error, expected_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (url, method, status_code, elapsed_ms, passed, error),
+            (url, method, status_code, elapsed_ms, passed, error, expected_status),
         )
         db.commit()
         flash("接口测试执行完成。" if error is None else "接口测试执行失败。")
@@ -255,6 +266,10 @@ def init_db():
         );
         """
     )
+    try:
+        db.execute("ALTER TABLE api_runs ADD COLUMN expected_status INTEGER")
+    except sqlite3.OperationalError:
+        pass
     db.commit()
 
 

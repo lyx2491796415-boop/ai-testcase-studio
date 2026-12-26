@@ -147,3 +147,62 @@ def test_missing_api_key_returns_clear_error(app, client, monkeypatch):
     response = client.post("/generate", data={"requirement": "测试登录"})
     assert response.status_code == 400
     assert "尚未配置百炼 API Key" in response.get_data(as_text=True)
+
+def test_run_api_expected_status_match(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(
+        app_module, "execute_api_request", lambda url, method: (404, 88)
+    )
+    response = client.post(
+        "/api-test/run",
+        data={
+            "url": "https://example.com/api",
+            "method": "GET",
+            "expected_status": "404",
+        },
+    )
+    assert response.status_code == 302
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "tag-pass" in body
+    assert "404" in body
+
+
+def test_run_api_expected_status_mismatch(client, monkeypatch):
+    import app as app_module
+
+    monkeypatch.setattr(
+        app_module, "execute_api_request", lambda url, method: (500, 60)
+    )
+    response = client.post(
+        "/api-test/run",
+        data={
+            "url": "https://example.com/api",
+            "method": "GET",
+            "expected_status": "200",
+        },
+    )
+    assert response.status_code == 302
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "tag-fail" in body
+    assert "200" in body
+
+
+def test_run_api_expected_status_non_numeric_rejected(app, client):
+    response = client.post(
+        "/api-test/run",
+        data={
+            "url": "https://example.com/api",
+            "method": "GET",
+            "expected_status": "abc",
+        },
+    )
+    assert response.status_code == 302
+    assert "/api-test" in response.headers["Location"]
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "预期状态码必须是数字" in body
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM api_runs"
+        ).fetchone()["c"]
+    assert count == 0
