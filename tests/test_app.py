@@ -1,5 +1,7 @@
 import csv
 import io
+import re
+from pathlib import Path
 
 import pytest
 
@@ -236,6 +238,42 @@ def test_repair_project_requirements_fixes_only_broken_rows(app):
         assert repair_project_requirements() == (1, 0)
         rows = db.execute("SELECT requirement FROM projects ORDER BY id").fetchall()
     assert [row["requirement"] for row in rows] == ["用户输入手机号和密码", "正常需求"]
+
+
+def test_api_form_has_visible_labels(client):
+    body = client.get("/api-test").get_data(as_text=True)
+    assert '<label class="api-field method-field">' in body
+    assert '<label class="api-field url-field">' in body
+    assert '<label class="api-field expected-field">' in body
+    assert "<span>接口地址</span>" in body
+
+
+def _contrast(fg, bg):
+    def luminance(color):
+        channels = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [
+            c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+            for c in channels
+        ]
+        return sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), linear))
+
+    light, dark = sorted((luminance(fg), luminance(bg)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def test_key_color_pairs_meet_wcag_aa():
+    css = (Path(__file__).resolve().parents[1] / "static" / "style.css").read_text(
+        encoding="utf-8"
+    )
+
+    def css_var(name):
+        return re.search(name + r":\s*(#[0-9a-fA-F]{6})", css).group(1)
+
+    # 主色既用于按钮底（配白字），也用于面板上的文字色。
+    assert _contrast(css_var("--accent"), "#ffffff") >= 4.5
+    assert _contrast(css_var("--accent"), css_var("--panel")) >= 4.5
+    assert _contrast(css_var("--muted"), "#f8f8f3") >= 4.5
+    assert ":focus-visible" in css
 
 
 def test_load_knowledge_reads_reference_books():

@@ -31,12 +31,21 @@
                 <div><h2>发起一次接口请求</h2><p>填 http:// 或 https:// 开头的地址。不填预期状态码时，2xx 视为通过；填了则按预期值判断。</p></div>
             </div>
             <form action="{{ url_for('run_api_test') }}" method="post" class="api-form">
-                <select name="method" class="method-select" aria-label="请求方式">
-                    <option value="GET">GET</option>
-                    <option value="POST">POST</option>
-                </select>
-                <input name="url" required placeholder="https://httpbin.org/status/200">
-                <input name="expected_status" type="number" min="100" max="599" placeholder="预期状态码（可选）" class="expected-input">
+                <label class="api-field method-field">
+                    <span>请求方式</span>
+                    <select name="method">
+                        <option value="GET">GET</option>
+                        <option value="POST">POST</option>
+                    </select>
+                </label>
+                <label class="api-field url-field">
+                    <span>接口地址</span>
+                    <input name="url" required placeholder="https://httpbin.org/status/200">
+                </label>
+                <label class="api-field expected-field">
+                    <span>预期状态码（可选）</span>
+                    <input name="expected_status" type="number" min="100" max="599" placeholder="如 200、404">
+                </label>
                 <button class="primary" type="submit">执行测试</button>
             </form>
             <div class="stat-row">
