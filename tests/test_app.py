@@ -134,8 +134,18 @@ def test_invalid_api_url_rejected(client):
     assert "/api-test" in response.headers["Location"]
 
 
-def test_report_page_shows_summary(client):
+def test_report_page_shows_summary(app, client):
     project_id = create_project(client)
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            """
+            INSERT INTO api_runs (url, method, status_code, response_ms, passed, error)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            ("https://example.com/api", "GET", None, None, 0, "connection refused"),
+        )
+        db.commit()
     response = client.get(f"/projects/{project_id}/report")
     assert response.status_code == 200
     body = response.get_data(as_text=True)
@@ -145,6 +155,7 @@ def test_report_page_shows_summary(client):
     assert "用例总数" in body
     assert "全站接口执行记录" in body
     assert "<th>备注</th>" in body
+    assert "connection refused" in body
     assert body.count('onclick="window.print()"') == 2
 
 
