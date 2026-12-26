@@ -61,11 +61,11 @@
                         {% for run in runs %}
                         <tr>
                             <td>{{ run['created_at'] }}</td>
-                            <td>{{ run['method'] }}</td>
+                            <td class="nowrap">{{ run['method'] }}</td>
                             <td class="url-cell">{{ run['url'] }}</td>
-                            <td>{{ run['expected_status'] if run['expected_status'] else '—' }}</td>
-                            <td>{{ run['status_code'] if run['status_code'] else '—' }}</td>
-                            <td>{{ (run['response_ms'] ~ ' ms') if run['response_ms'] is not none else '—' }}</td>
+                            <td class="nowrap">{{ run['expected_status'] if run['expected_status'] else '—' }}</td>
+                            <td class="nowrap">{{ run['status_code'] if run['status_code'] else '—' }}</td>
+                            <td class="nowrap">{{ (run['response_ms'] ~ ' ms') if run['response_ms'] is not none else '—' }}</td>
                             <td>{% if run['passed'] %}<span class="tag-pass">通过</span>{% else %}<span class="tag-fail">失败</span>{% endif %}</td>
                             <td class="note-cell">{{ run['error'] or '' }}</td>
                         </tr>

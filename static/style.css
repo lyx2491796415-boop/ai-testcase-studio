@@ -126,7 +126,8 @@ button, .secondary {
 }
 .run-table th { color: var(--muted); font-size: 13px; }
 .url-cell { max-width: 260px; word-break: break-all; }
-.note-cell { max-width: 200px; word-break: break-all; color: var(--muted); font-size: 13px; }
+.note-cell { max-width: 220px; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; }
+.nowrap { white-space: nowrap; }
 .tag-pass, .tag-fail {
     padding: 3px 10px;
     border-radius: 999px;
@@ -145,9 +146,23 @@ button, .secondary {
     white-space: pre-wrap;
 }
 @media print {
+    @page { margin: 14mm; }
     body { background: #fff; }
+    .page-shell { width: 100%; padding: 0; }
+    .hero { margin-bottom: 16px; }
+    .hero h1 { font-size: 30px; letter-spacing: 0; }
     .print-hidden { display: none; }
-    .panel { box-shadow: none; }
+    .panel {
+        margin: 12px 0;
+        padding: 16px 0;
+        border: 0;
+        border-top: 1px solid var(--line);
+        border-radius: 0;
+        box-shadow: none;
+    }
+    .section-heading { break-after: avoid; }
+    .stat-row, .stat-card, tr { break-inside: avoid; }
+    .run-table { font-size: 12px; }
 }
 @media (max-width: 650px) { .api-form { flex-direction: column; } }
 footer { padding: 20px 0; color: var(--muted); text-align: center; font-size: 13px; }
