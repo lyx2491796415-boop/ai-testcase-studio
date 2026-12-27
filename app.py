@@ -204,6 +204,68 @@ def create_app(test_config=None):
             api_runs=api_runs,
         )
 
+    @app.post("/projects/<int:project_id>/runs")
+    def create_test_run(project_id):
+        db = get_db()
+        project = db.execute(
+            "SELECT id FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            flash("项目不存在，请先生成测试用例。", "error")
+            return redirect(url_for("index"))
+        cases = db.execute(
+            "SELECT * FROM test_cases WHERE project_id = ? ORDER BY id",
+            (project_id,),
+        ).fetchall()
+        if not cases:
+            flash("该项目还没有测试用例，请先创建并保存用例。", "error")
+            return redirect(url_for("index", project_id=project_id))
+        with db:
+            cursor = db.execute(
+                "INSERT INTO test_runs (project_id) VALUES (?)", (project_id,)
+            )
+            run_id = cursor.lastrowid
+            db.executemany(
+                """
+                INSERT INTO test_run_items
+                    (run_id, case_id, title, category, steps, expected)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        run_id,
+                        case["id"],
+                        case["title"],
+                        case["category"],
+                        case["steps"],
+                        case["expected"],
+                    )
+                    for case in cases
+                ],
+            )
+        flash("执行批次已创建，并保存了当前用例快照。", "success")
+        return redirect(url_for("view_test_run", run_id=run_id))
+
+    @app.get("/runs/<int:run_id>")
+    def view_test_run(run_id):
+        db = get_db()
+        run = db.execute(
+            """
+            SELECT test_runs.*, projects.requirement
+            FROM test_runs
+            JOIN projects ON projects.id = test_runs.project_id
+            WHERE test_runs.id = ?
+            """,
+            (run_id,),
+        ).fetchone()
+        if run is None:
+            flash("执行批次不存在。", "error")
+            return redirect(url_for("index"))
+        items = db.execute(
+            "SELECT * FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
+        ).fetchall()
+        return render_template("run.html", run=run, items=items)
+
     @app.get("/api-test")
     def api_test():
         db = get_db()
@@ -303,6 +365,31 @@ def init_db():
             expected TEXT NOT NULL,
             FOREIGN KEY (project_id) REFERENCES projects (id)
         );
+        CREATE TABLE IF NOT EXISTS test_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (project_id) REFERENCES projects (id)
+        );
+        CREATE TABLE IF NOT EXISTS test_run_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id INTEGER NOT NULL,
+            case_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            steps TEXT NOT NULL,
+            expected TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'not_run'
+                CHECK (status IN ('not_run', 'passed', 'failed', 'blocked')),
+            actual_result TEXT NOT NULL DEFAULT '',
+            blocked_reason TEXT NOT NULL DEFAULT '',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (run_id) REFERENCES test_runs (id),
+            FOREIGN KEY (case_id) REFERENCES test_cases (id),
+            UNIQUE (run_id, case_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_test_runs_project_id
+            ON test_runs (project_id);
         CREATE TABLE IF NOT EXISTS api_runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             url TEXT NOT NULL,
