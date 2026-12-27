@@ -29,6 +29,12 @@ load_dotenv()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+RUN_STATUS_LABELS = {
+    "not_run": "未执行",
+    "passed": "通过",
+    "failed": "失败",
+    "blocked": "阻塞",
+}
 
 
 def create_app(test_config=None):
@@ -264,7 +270,72 @@ def create_app(test_config=None):
         items = db.execute(
             "SELECT * FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
         ).fetchall()
-        return render_template("run.html", run=run, items=items)
+        status_counts = {status: 0 for status in RUN_STATUS_LABELS}
+        for item in items:
+            status_counts[item["status"]] += 1
+        if status_counts["failed"] or status_counts["blocked"]:
+            release_message = "存在失败或阻塞用例，不建议发布。"
+            release_category = "error"
+        elif items and status_counts["passed"] == len(items):
+            release_message = "全部用例已通过，可以进入发布复核。"
+            release_category = "success"
+        else:
+            release_message = "执行尚未完成，暂不能形成发布结论。"
+            release_category = "info"
+        return render_template(
+            "run.html",
+            run=run,
+            items=items,
+            status_labels=RUN_STATUS_LABELS,
+            status_counts=status_counts,
+            release_message=release_message,
+            release_category=release_category,
+        )
+
+    @app.post("/runs/<int:run_id>/results")
+    def save_test_run_results(run_id):
+        db = get_db()
+        run = db.execute(
+            "SELECT id FROM test_runs WHERE id = ?", (run_id,)
+        ).fetchone()
+        if run is None:
+            flash("执行批次不存在。", "error")
+            return redirect(url_for("index"))
+        items = db.execute(
+            "SELECT id FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
+        ).fetchall()
+        updates = []
+        for index, item in enumerate(items, 1):
+            item_id = item["id"]
+            status = request.form.get(f"status-{item_id}")
+            if status not in RUN_STATUS_LABELS:
+                flash(f"CASE {index:02d} 的执行状态无效，请刷新后重试。", "error")
+                return redirect(url_for("view_test_run", run_id=run_id))
+            actual_result = request.form.get(f"actual_result-{item_id}", "").strip()
+            blocked_reason = request.form.get(f"blocked_reason-{item_id}", "").strip()
+            if status == "failed" and not actual_result:
+                flash(f"CASE {index:02d} 判定失败时，必须填写实际结果。", "error")
+                return redirect(url_for("view_test_run", run_id=run_id))
+            if status == "blocked" and not blocked_reason:
+                flash(f"CASE {index:02d} 判定阻塞时，必须填写阻塞原因。", "error")
+                return redirect(url_for("view_test_run", run_id=run_id))
+            if status != "blocked":
+                blocked_reason = ""
+            if status == "not_run":
+                actual_result = ""
+            updates.append((status, actual_result, blocked_reason, item_id, run_id))
+        with db:
+            db.executemany(
+                """
+                UPDATE test_run_items
+                SET status = ?, actual_result = ?, blocked_reason = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND run_id = ?
+                """,
+                updates,
+            )
+        flash("执行结果已保存。", "success")
+        return redirect(url_for("view_test_run", run_id=run_id))
 
     @app.get("/api-test")
     def api_test():

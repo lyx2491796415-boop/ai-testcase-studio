@@ -97,7 +97,7 @@
             {% if cases %}
             <form class="create-run-form" method="post"
                 action="{{ url_for('create_test_run', project_id=project['id']) }}">
-                <button class="primary" type="submit">创建执行批次</button>
+                <button class="secondary" type="submit">创建执行批次</button>
                 <p class="empty-tip">保存当前已保存用例的快照，历史批次不会被后续修改覆盖。</p>
             </form>
             {% endif %}

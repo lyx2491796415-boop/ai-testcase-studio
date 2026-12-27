@@ -12,11 +12,11 @@
         <header class="hero">
             <span class="eyebrow">TEST RUN</span>
             <h1>执行批次 #{{ run['id'] }}</h1>
-            <p>项目 #{{ run['project_id'] }} · 批次创建于 {{ run['created_at'] }}</p>
+            <p>项目 #{{ run['project_id'] }} · 批次创建于 {{ run['created_at'] }}（UTC）</p>
         </header>
 
         <nav class="main-nav">
-            <a class="active" href="{{ url_for('index', project_id=run['project_id']) }}">返回用例页</a>
+            <a href="{{ url_for('index', project_id=run['project_id']) }}">返回用例页</a>
             <a href="{{ url_for('report', project_id=run['project_id']) }}">项目测试报告</a>
         </nav>
 
@@ -27,7 +27,7 @@
         {% endwith %}
 
         <div class="notice info" role="note">
-            本页是创建批次时保存的只读用例快照。后续修改原用例，不会改写这个历史批次。
+            用例内容来自创建批次时的只读用例快照，后续修改原用例不会改写本批次；执行结果可在本页保存。
         </div>
 
         <section class="panel">
@@ -41,28 +41,80 @@
         <section class="panel">
             <div class="section-heading">
                 <span class="step">02</span>
-                <div><h2>用例快照</h2><p>共 {{ items|length }} 条，当前均为未执行。</p></div>
+                <div><h2>本轮执行汇总</h2><p>通过率按全部用例计算，未执行不会算作通过。</p></div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-card"><b>{{ items|length }}</b><span>用例总数</span></div>
+                <div class="stat-card"><b>{{ status_counts['passed'] }}</b><span>通过</span></div>
+                <div class="stat-card"><b>{{ status_counts['failed'] }}</b><span>失败</span></div>
+                <div class="stat-card"><b>{{ status_counts['blocked'] }}</b><span>阻塞</span></div>
+                <div class="stat-card"><b>{{ status_counts['not_run'] }}</b><span>未执行</span></div>
+                <div class="stat-card">
+                    <b>{{ ((status_counts['passed'] / items|length * 100) | round(0) | int) if items else 0 }}%</b>
+                    <span>通过率</span>
+                </div>
+            </div>
+            <div class="notice {{ release_category }}" role="status">{{ release_message }}</div>
+        </section>
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">03</span>
+                <div><h2>记录执行结果</h2><p>失败必填实际结果，阻塞必填阻塞原因。</p></div>
             </div>
             {% if items %}
-            <div class="table-wrap">
-                <table class="run-table">
-                    <thead>
-                        <tr><th>编号</th><th>用例标题</th><th>场景类型</th><th>操作步骤</th><th>预期结果</th><th>状态</th></tr>
-                    </thead>
-                    <tbody>
-                        {% for item in items %}
-                        <tr>
-                            <td class="nowrap">CASE {{ '%02d'|format(loop.index) }}</td>
-                            <td>{{ item['title'] }}</td>
-                            <td class="nowrap">{{ item['category'] }}</td>
-                            <td class="note-cell">{{ item['steps'] }}</td>
-                            <td class="note-cell">{{ item['expected'] }}</td>
-                            <td><span class="case-number">未执行</span></td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+            <form action="{{ url_for('save_test_run_results', run_id=run['id']) }}" method="post">
+                <div class="run-item-list">
+                    {% for item in items %}
+                    {% set tag_class = {
+                        'not_run': 'tag-pending',
+                        'passed': 'tag-pass',
+                        'failed': 'tag-fail',
+                        'blocked': 'tag-blocked'
+                    }[item['status']] %}
+                    <article class="run-item-card">
+                        <div class="case-topline">
+                            <span class="case-number">CASE {{ '%02d'|format(loop.index) }}</span>
+                            <span class="{{ tag_class }}">{{ status_labels[item['status']] }}</span>
+                        </div>
+                        <h3>{{ item['title'] }}</h3>
+                        <p class="run-category">{{ item['category'] }}</p>
+                        <div class="case-fields run-snapshot">
+                            <div>
+                                <span class="field-label">操作步骤</span>
+                                <p class="note-cell">{{ item['steps'] }}</p>
+                            </div>
+                            <div>
+                                <span class="field-label">预期结果</span>
+                                <p class="note-cell">{{ item['expected'] }}</p>
+                            </div>
+                        </div>
+                        <div class="run-result-fields">
+                            <label>执行状态
+                                <select name="status-{{ item['id'] }}" required>
+                                    {% for value, label in status_labels.items() %}
+                                    <option value="{{ value }}" {% if item['status'] == value %}selected{% endif %}>
+                                        {{ label }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                            <label>实际结果（失败必填）
+                                <textarea name="actual_result-{{ item['id'] }}" rows="3"
+                                    placeholder="记录真实操作后的结果">{{ item['actual_result'] }}</textarea>
+                            </label>
+                            <label>阻塞原因（阻塞必填）
+                                <textarea name="blocked_reason-{{ item['id'] }}" rows="3"
+                                    placeholder="例如：测试环境不可用">{{ item['blocked_reason'] }}</textarea>
+                            </label>
+                        </div>
+                    </article>
+                    {% endfor %}
+                </div>
+                <div class="actions">
+                    <button class="primary" type="submit">保存执行结果</button>
+                </div>
+            </form>
             {% else %}
             <p class="empty-tip">这个执行批次没有用例快照。</p>
             {% endif %}
