@@ -1,4 +1,5 @@
 import csv
+import http.client
 import io
 import json
 import os
@@ -407,7 +408,13 @@ def generate_cases(requirement):
     try:
         with urllib.request.urlopen(http_request, timeout=60) as response:
             payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        http.client.HTTPException,
+        OSError,
+        json.JSONDecodeError,
+    ) as exc:
         raise RuntimeError("调用百炼失败，请检查网络、密钥和账户额度。") from exc
 
     try:
@@ -425,9 +432,17 @@ def validate_cases(cases):
     for case in cases[:20]:
         if not isinstance(case, dict):
             continue
-        item = {
-            field: str(case.get(field, "")).strip()
+        raw_values = {
+            field: case.get(field, "")
             for field in ("title", "category", "steps", "expected")
+        }
+        if any(
+            isinstance(value, bool) or not isinstance(value, (str, int, float))
+            for value in raw_values.values()
+        ):
+            continue
+        item = {
+            field: str(value).strip() for field, value in raw_values.items()
         }
         if all(item.values()):
             validated.append(item)
