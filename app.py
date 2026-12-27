@@ -237,6 +237,7 @@ def create_app(test_config=None):
         elapsed_ms = None
         passed = 0
         error = None
+        request_failed = False
         # error 列除网络异常外，也记录未通过的原因，便于报告页备注列说明失败。
         try:
             status_code, elapsed_ms = execute_api_request(url, method)
@@ -249,6 +250,7 @@ def create_app(test_config=None):
                 if not passed:
                     error = f"实际 {status_code}，不在 2xx 通过范围"
         except requests.RequestException as exc:
+            request_failed = True
             error = str(exc)[:200]
         db = get_db()
         db.execute(
@@ -261,8 +263,8 @@ def create_app(test_config=None):
         )
         db.commit()
         flash(
-            "接口测试执行完成。" if error is None else "接口测试执行失败。",
-            "success" if error is None else "error",
+            "接口测试执行失败。" if request_failed else "接口测试执行完成。",
+            "error" if request_failed else "success",
         )
         return redirect(url_for("api_test"))
 

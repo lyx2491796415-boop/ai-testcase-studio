@@ -124,7 +124,8 @@ def test_run_api_connection_error(client, monkeypatch):
     )
     assert response.status_code == 302
     body = client.get("/api-test").get_data(as_text=True)
-    assert "失败" in body
+    assert "接口测试执行失败。" in body
+    assert 'class="notice error"' in body
     assert "connection refused" in body
 
 
@@ -349,6 +350,9 @@ def test_run_api_expected_status_mismatch(client, monkeypatch):
     assert "tag-fail" in body
     assert "200" in body
     assert "预期 200，实际 500" in body
+    assert "接口测试执行完成。" in body
+    assert 'class="notice success"' in body
+    assert 'class="notice error"' not in body
 
 
 def test_run_api_non_2xx_without_expected_records_note(client, monkeypatch):
@@ -363,6 +367,8 @@ def test_run_api_non_2xx_without_expected_records_note(client, monkeypatch):
     assert response.status_code == 302
     body = client.get("/api-test").get_data(as_text=True)
     assert "实际 404，不在 2xx 通过范围" in body
+    assert "接口测试执行完成。" in body
+    assert 'class="notice success"' in body
 
 
 def test_run_api_expected_status_non_numeric_rejected(app, client):
