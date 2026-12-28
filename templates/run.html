@@ -15,9 +15,10 @@
             <p>项目 #{{ run['project_id'] }} · 批次创建于 <span class="nowrap">{{ run['created_at'] }}（UTC）</span></p>
         </header>
 
-        <nav class="main-nav">
+        <nav class="main-nav print-hidden">
             <a href="{{ url_for('index', project_id=run['project_id']) }}">返回用例页</a>
             <a href="{{ url_for('report', project_id=run['project_id']) }}">项目测试报告</a>
+            <a href="{{ url_for('list_defects', project_id=run['project_id']) }}">缺陷列表</a>
         </nav>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
@@ -106,17 +107,28 @@
                             <label>实际结果（失败必填）
                                 <textarea name="actual_result-{{ item['id'] }}" rows="3"
                                     placeholder="记录真实操作后的结果">{{ item['actual_result'] }}</textarea>
-                                <span class="field-hint" data-hint="actual_result-{{ item['id'] }}" hidden>已切换为通过，上面填写的实际结果仍会保留；如不再需要请手动清空。</span>
+                                <span class="field-hint" data-hint="actual_result-{{ item['id'] }}" hidden>已切换为通过，上方实际结果仍会保留，不用请清空。</span>
                             </label>
                             <label>阻塞原因（阻塞必填）
                                 <textarea name="blocked_reason-{{ item['id'] }}" rows="3"
                                     placeholder="例如：测试环境不可用">{{ item['blocked_reason'] }}</textarea>
                             </label>
                         </div>
+                        {% if item['status'] == 'failed' %}
+                        <p class="defect-action">
+                            {% if defect_by_item.get(item['id']) %}
+                            已登记缺陷 #{{ defect_by_item[item['id']] }}，
+                            <a href="{{ url_for('list_defects', project_id=run['project_id']) }}">去缺陷列表处理</a>。
+                            {% else %}
+                            <a href="{{ url_for('new_defect', item_id=item['id']) }}">登记缺陷</a>，
+                            把这次失败转成可跟踪的问题（需先保存执行结果）。
+                            {% endif %}
+                        </p>
+                        {% endif %}
                     </article>
                     {% endfor %}
                 </div>
-                <div class="actions">
+                <div class="actions print-hidden">
                     <button class="primary" type="submit">保存执行结果</button>
                 </div>
             </form>
@@ -148,19 +160,30 @@
         }
     });
 
+    // 刷新、后退、关闭标签页同样属于离开，不能只拦链接点击。
+    window.addEventListener('beforeunload', function (event) {
+        if (!dirty) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+
     const statuses = Array.from(form.querySelectorAll('select[name^="status-"]'));
     statuses.forEach(function (select) {
         const itemId = select.name.slice('status-'.length);
         const actual = form.querySelector('textarea[name="actual_result-' + itemId + '"]');
         const blocked = form.querySelector('textarea[name="blocked_reason-' + itemId + '"]');
         const hint = form.querySelector('[data-hint="actual_result-' + itemId + '"]');
+        select.dataset.previous = select.value;
+        // 只有"非通过切入通过"才需要提示；常态通过补记录不打扰。
+        let hintArmed = false;
         function refreshHint() {
             if (hint) {
-                hint.hidden = !(select.value === 'passed' && actual.value.trim() !== '');
+                hint.hidden = !(hintArmed && actual.value.trim() !== '');
             }
         }
         select.addEventListener('change', function () {
-            // 通过状态允许保留真实执行记录，因此只提示不自动清空。
+            hintArmed = select.dataset.previous !== 'passed' && select.value === 'passed';
+            select.dataset.previous = select.value;
             refreshHint();
             actual.setCustomValidity('');
             blocked.setCustomValidity('');

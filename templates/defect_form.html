@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ page_title }} · 测例工坊</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="page-shell">
+        <header class="hero">
+            <span class="eyebrow">DEFECT</span>
+            <h1>{{ page_title }}</h1>
+            <p>来源：执行批次 #{{ item['run_id'] }} · {{ item['title'] }}</p>
+        </header>
+
+        <nav class="main-nav print-hidden">
+            <a href="{{ url_for('view_test_run', run_id=item['run_id']) }}">返回执行批次</a>
+        </nav>
+
+        {% if error_message %}
+        <div class="notice error" role="alert">{{ error_message }}本次修改尚未保存，请修正后重新提交。</div>
+        {% endif %}
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">01</span>
+                <div><h2>问题来源</h2><p>来自失败用例的真实执行记录，编辑缺陷不会改写原批次快照。</p></div>
+            </div>
+            <div class="case-fields">
+                <div>
+                    <span class="field-label">预期结果</span>
+                    <p class="note-cell">{{ item['expected'] }}</p>
+                </div>
+                <div>
+                    <span class="field-label">实际结果</span>
+                    <p class="note-cell">{{ item['actual_result'] }}</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">02</span>
+                <div><h2>缺陷内容</h2><p>标题必填，描述建议写清实际现象与影响。</p></div>
+            </div>
+            <form method="post" action="{{ form_action }}">
+                <label class="defect-field">缺陷标题
+                    <input name="title" value="{{ defect['title'] }}" required>
+                </label>
+                <label class="defect-field">缺陷描述
+                    <textarea name="description" rows="6"
+                        placeholder="例如：密码连续输错 5 次后仍可登录，存在暴力破解风险。">{{ defect['description'] }}</textarea>
+                </label>
+                <div class="actions">
+                    <button class="primary" type="submit">{{ submit_label }}</button>
+                </div>
+            </form>
+        </section>
+
+        <footer>缺陷结论必须来自真实复测，不能仅凭修复说明关闭。</footer>
+    </main>
+</body>
+</html>

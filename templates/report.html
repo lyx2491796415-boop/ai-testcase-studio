@@ -85,6 +85,22 @@
         <section class="panel">
             <div class="section-heading">
                 <span class="step">04</span>
+                <div><h2>缺陷汇总</h2><p>来自失败用例登记的问题，关闭必须提供复测通过记录。</p></div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-card"><b>{{ defect_counts.values()|sum }}</b><span>缺陷总数</span></div>
+                <div class="stat-card stat-fail"><b>{{ defect_counts['open'] }}</b><span>待处理</span></div>
+                <div class="stat-card stat-blocked"><b>{{ defect_counts['fixed'] }}</b><span>已修复</span></div>
+                <div class="stat-card stat-pass"><b>{{ defect_counts['closed'] }}</b><span>已关闭</span></div>
+            </div>
+            <div class="actions print-hidden">
+                <a class="secondary" href="{{ url_for('list_defects', project_id=project['id']) }}">查看缺陷列表</a>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">05</span>
                 <div><h2>接口执行汇总</h2><p>来自接口测试页的执行记录。</p></div>
             </div>
             <div class="notice info" role="note">以下为全站接口执行记录，不区分项目，仅作整体参考。</div>
