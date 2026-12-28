@@ -139,7 +139,8 @@ button, .secondary {
 .stat-card.stat-blocked b { color: #71410c; }
 .stat-card.stat-pending b { color: #475453; }
 .run-link { color: var(--accent-dark); font-weight: 700; }
-.field-hint { margin: 6px 0 0; color: #71410c; font-size: 13px; }
+.field-hint { display: block; margin: 6px 0 0; color: #71410c; font-size: 13px; }
+.field-hint[hidden] { display: none; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .run-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
 .run-table th, .run-table td {

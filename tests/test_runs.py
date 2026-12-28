@@ -343,6 +343,9 @@ def test_pass_rate_rounds_down_and_caps_at_99_unless_all_passed():
     assert summary["pass_rate"] == 99
     assert summary["release_message"] == "存在失败或阻塞用例，不建议发布。"
     assert build_run_summary(200, 200, 0, 0, 0)["pass_rate"] == 100
+    # IEEE-754 下 29/100*100=28.999…，必须走整数运算，不能错算成 28。
+    assert build_run_summary(100, 29, 0, 0, 71)["pass_rate"] == 29
+    assert build_run_summary(100, 58, 0, 0, 42)["pass_rate"] == 58
     assert build_run_summary(3, 1, 1, 1, 0)["pass_rate"] == 33
     assert build_run_summary(3, 2, 0, 0, 1)["pass_rate"] == 66
     assert build_run_summary(0, 0, 0, 0, 0)["pass_rate"] == 0

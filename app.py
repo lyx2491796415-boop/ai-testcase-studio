@@ -42,7 +42,8 @@ def build_run_summary(total, passed, failed, blocked, not_run):
     if total and passed == total:
         pass_rate = 100
     elif total:
-        pass_rate = min(99, int(passed / total * 100))
+        # 纯整数运算，避免 29/100*100=28.999… 被 int() 错算成 28。
+        pass_rate = min(99, passed * 100 // total)
     else:
         pass_rate = 0
     if failed or blocked:

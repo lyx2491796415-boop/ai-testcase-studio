@@ -26,7 +26,7 @@
             {% endfor %}
         {% endwith %}
         {% if error_message %}
-        <div class="notice error" role="alert">{{ error_message }} 本次修改尚未保存，请修正后重新提交。</div>
+        <div class="notice error" role="alert">{{ error_message }}本次修改尚未保存，请修正后重新提交。</div>
         {% endif %}
 
         <div class="notice info" role="note">
@@ -66,7 +66,8 @@
                 <div><h2>记录执行结果</h2><p>失败必填实际结果，阻塞必填阻塞原因。</p></div>
             </div>
             {% if items %}
-            <form action="{{ url_for('save_test_run_results', run_id=run['id']) }}" method="post">
+            <form action="{{ url_for('save_test_run_results', run_id=run['id']) }}" method="post"
+                data-unsaved="{{ '1' if error_message else '0' }}">
                 <div class="run-item-list">
                     {% for item in items %}
                     {% set tag_class = {
@@ -105,10 +106,8 @@
                             <label>实际结果（失败必填）
                                 <textarea name="actual_result-{{ item['id'] }}" rows="3"
                                     placeholder="记录真实操作后的结果">{{ item['actual_result'] }}</textarea>
+                                <span class="field-hint" data-hint="actual_result-{{ item['id'] }}" hidden>已切换为通过，上面填写的实际结果仍会保留；如不再需要请手动清空。</span>
                             </label>
-                            <p class="field-hint" data-hint="actual_result-{{ item['id'] }}" hidden>
-                                已切换为通过，原失败记录仍会保留；如不再需要请手动清空。
-                            </p>
                             <label>阻塞原因（阻塞必填）
                                 <textarea name="blocked_reason-{{ item['id'] }}" rows="3"
                                     placeholder="例如：测试环境不可用">{{ item['blocked_reason'] }}</textarea>
@@ -132,7 +131,7 @@
 (function () {
     const form = document.querySelector('form[action$="/results"]');
     if (!form) return;
-    let dirty = false;
+    let dirty = form.dataset.unsaved === '1';
     form.addEventListener('input', function () { dirty = true; });
     form.addEventListener('change', function () { dirty = true; });
     form.addEventListener('submit', function () { dirty = false; });
@@ -155,15 +154,22 @@
         const actual = form.querySelector('textarea[name="actual_result-' + itemId + '"]');
         const blocked = form.querySelector('textarea[name="blocked_reason-' + itemId + '"]');
         const hint = form.querySelector('[data-hint="actual_result-' + itemId + '"]');
-        select.addEventListener('change', function () {
-            // 通过状态允许保留真实执行记录，因此只提示不自动清空。
+        function refreshHint() {
             if (hint) {
                 hint.hidden = !(select.value === 'passed' && actual.value.trim() !== '');
             }
+        }
+        select.addEventListener('change', function () {
+            // 通过状态允许保留真实执行记录，因此只提示不自动清空。
+            refreshHint();
             actual.setCustomValidity('');
             blocked.setCustomValidity('');
         });
-        actual.addEventListener('input', function () { actual.setCustomValidity(''); });
+        actual.addEventListener('input', function () {
+            actual.setCustomValidity('');
+            // 手动清空后提示同步消失，避免误导。
+            refreshHint();
+        });
         blocked.addEventListener('input', function () { blocked.setCustomValidity(''); });
     });
 
