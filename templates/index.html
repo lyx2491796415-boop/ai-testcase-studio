@@ -103,6 +103,16 @@
             {% endif %}
         </section>
         {% endif %}
+
+        {% if run_summaries %}
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">03</span>
+                <div><h2>历史执行批次</h2><p>共 {{ run_summaries|length }} 个批次，点击批次号可回到对应执行页。</p></div>
+            </div>
+            {% include "_run_summaries.html" %}
+        </section>
+        {% endif %}
         <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
     </main>
 <script>

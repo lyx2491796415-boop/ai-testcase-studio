@@ -1,6 +1,6 @@
 import pytest
 
-from app import create_app, get_db
+from app import build_run_summary, create_app, get_db
 
 
 @pytest.fixture()
@@ -229,12 +229,37 @@ def test_save_run_requires_evidence_and_avoids_partial_updates(
     items = get_run_items(app, run_id)
     data = build_result_data(items, ["passed", status, "passed"])
 
-    response = client.post(f"/runs/{run_id}/results", data=data, follow_redirects=True)
+    response = client.post(f"/runs/{run_id}/results", data=data)
 
     body = response.get_data(as_text=True)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "CASE 02" in body
     assert message in body
+    assert "本次修改尚未保存" in body
+    assert all(item["status"] == "not_run" for item in get_run_items(app, run_id))
+
+
+def test_save_run_validation_preserves_draft_inputs(app, client):
+    project_id = create_project(client)
+    run_id = create_run(client, project_id)
+    items = get_run_items(app, run_id)
+    data = build_result_data(
+        items,
+        ["passed", "failed", "blocked"],
+        actual_results={0: "CASE 01 的未保存草稿", 1: ""},
+        blocked_reasons={2: "短信网关超时"},
+    )
+
+    response = client.post(f"/runs/{run_id}/results", data=data)
+
+    body = response.get_data(as_text=True)
+    assert response.status_code == 400
+    # 校验失败不再 302，其他用例的草稿与选中状态都要留在表单里。
+    assert "CASE 01 的未保存草稿" in body
+    assert "短信网关超时" in body
+    assert '<option value="passed" selected>' in body
+    assert '<option value="failed" selected>' in body
+    assert '<option value="blocked" selected>' in body
     assert all(item["status"] == "not_run" for item in get_run_items(app, run_id))
 
 
@@ -244,9 +269,9 @@ def test_save_run_rejects_invalid_status_without_partial_updates(app, client):
     items = get_run_items(app, run_id)
     data = build_result_data(items, ["passed", "invalid", "passed"])
 
-    response = client.post(f"/runs/{run_id}/results", data=data, follow_redirects=True)
+    response = client.post(f"/runs/{run_id}/results", data=data)
 
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "执行状态无效" in response.get_data(as_text=True)
     assert all(item["status"] == "not_run" for item in get_run_items(app, run_id))
 
@@ -258,9 +283,9 @@ def test_save_run_rejects_incomplete_form_without_resetting_results(app, client)
     data = build_result_data(items, ["passed", "passed", "passed"])
     data.pop(f"status-{items[1]['id']}")
 
-    response = client.post(f"/runs/{run_id}/results", data=data, follow_redirects=True)
+    response = client.post(f"/runs/{run_id}/results", data=data)
 
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "执行状态无效" in response.get_data(as_text=True)
     assert all(item["status"] == "not_run" for item in get_run_items(app, run_id))
 
@@ -311,3 +336,61 @@ def test_save_results_for_missing_run_shows_readable_error(client):
 
     assert response.status_code == 200
     assert "执行批次不存在" in response.get_data(as_text=True)
+
+def test_pass_rate_rounds_down_and_caps_at_99_unless_all_passed():
+    # 199/200 若四舍五入会显示 100%，与"不建议发布"结论冲突。
+    summary = build_run_summary(200, 199, 1, 0, 0)
+    assert summary["pass_rate"] == 99
+    assert summary["release_message"] == "存在失败或阻塞用例，不建议发布。"
+    assert build_run_summary(200, 200, 0, 0, 0)["pass_rate"] == 100
+    assert build_run_summary(3, 1, 1, 1, 0)["pass_rate"] == 33
+    assert build_run_summary(3, 2, 0, 0, 1)["pass_rate"] == 66
+    assert build_run_summary(0, 0, 0, 0, 0)["pass_rate"] == 0
+    assert build_run_summary(3, 0, 0, 0, 3)["pass_rate"] == 0
+
+
+def save_mixed_results(client, app, run_id):
+    items = get_run_items(app, run_id)
+    data = build_result_data(
+        items,
+        ["passed", "failed", "blocked"],
+        actual_results={1: "实际返回 500"},
+        blocked_reasons={2: "测试环境不可用"},
+    )
+    response = client.post(f"/runs/{run_id}/results", data=data)
+    assert response.status_code == 302
+
+
+def test_index_lists_run_history_with_progress_and_links(app, client):
+    project_id = create_project(client)
+    run_id = create_run(client, project_id)
+    save_mixed_results(client, app, run_id)
+
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+
+    assert "历史执行批次" in body
+    assert f'href="/runs/{run_id}"' in body
+    assert "存在失败或阻塞用例，不建议发布。" in body
+    assert "33%" in body
+
+
+def test_report_includes_manual_run_summary_and_release_conclusion(app, client):
+    project_id = create_project(client)
+    run_id = create_run(client, project_id)
+    save_mixed_results(client, app, run_id)
+
+    body = client.get(f"/projects/{project_id}/report").get_data(as_text=True)
+
+    assert "手工执行汇总" in body
+    assert f'href="/runs/{run_id}"' in body
+    assert "存在失败或阻塞用例，不建议发布。" in body
+    assert "33%" in body
+
+
+def test_report_without_runs_shows_empty_tip(client):
+    project_id = create_project(client)
+
+    body = client.get(f"/projects/{project_id}/report").get_data(as_text=True)
+
+    assert "手工执行汇总" in body
+    assert "还没有执行批次" in body

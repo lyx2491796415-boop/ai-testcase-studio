@@ -37,6 +37,76 @@ RUN_STATUS_LABELS = {
 }
 
 
+def build_run_summary(total, passed, failed, blocked, not_run):
+    """汇总执行结果。通过率向下取整，非全通过封顶 99%，避免与发布结论冲突。"""
+    if total and passed == total:
+        pass_rate = 100
+    elif total:
+        pass_rate = min(99, int(passed / total * 100))
+    else:
+        pass_rate = 0
+    if failed or blocked:
+        release_message = "存在失败或阻塞用例，不建议发布。"
+        release_category = "error"
+    elif total and passed == total:
+        release_message = "全部用例已通过，可以进入发布复核。"
+        release_category = "success"
+    else:
+        release_message = "执行尚未完成，暂不能形成发布结论。"
+        release_category = "info"
+    return {
+        "total": total,
+        "passed": passed,
+        "failed": failed,
+        "blocked": blocked,
+        "not_run": not_run,
+        "pass_rate": pass_rate,
+        "release_message": release_message,
+        "release_category": release_category,
+    }
+
+
+def summarize_run_items(items):
+    counts = {status: 0 for status in RUN_STATUS_LABELS}
+    for item in items:
+        counts[item["status"]] += 1
+    return build_run_summary(
+        len(items),
+        counts["passed"],
+        counts["failed"],
+        counts["blocked"],
+        counts["not_run"],
+    )
+
+
+def load_project_run_summaries(db, project_id):
+    """读取项目历史执行批次及各自汇总，供首页入口与报告页共用。"""
+    runs = db.execute(
+        "SELECT * FROM test_runs WHERE project_id = ? ORDER BY id DESC",
+        (project_id,),
+    ).fetchall()
+    summaries = []
+    for run in runs:
+        row = db.execute(
+            """
+            SELECT COUNT(*) AS total,
+                COALESCE(SUM(status = 'passed'), 0) AS passed,
+                COALESCE(SUM(status = 'failed'), 0) AS failed,
+                COALESCE(SUM(status = 'blocked'), 0) AS blocked,
+                COALESCE(SUM(status = 'not_run'), 0) AS not_run
+            FROM test_run_items WHERE run_id = ?
+            """,
+            (run["id"],),
+        ).fetchone()
+        summary = build_run_summary(
+            row["total"], row["passed"], row["failed"],
+            row["blocked"], row["not_run"],
+        )
+        summary["run"] = run
+        summaries.append(summary)
+    return summaries
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     app.config.from_mapping(
@@ -77,8 +147,15 @@ def create_app(test_config=None):
         projects = db.execute(
             "SELECT id, requirement FROM projects ORDER BY id DESC"
         ).fetchall()
+        run_summaries = (
+            load_project_run_summaries(db, project["id"]) if project else []
+        )
         return render_template(
-            "index.html", project=project, cases=cases, projects=projects
+            "index.html",
+            project=project,
+            cases=cases,
+            projects=projects,
+            run_summaries=run_summaries,
         )
 
     @app.post("/generate")
@@ -201,6 +278,7 @@ def create_app(test_config=None):
         api_runs = db.execute(
             "SELECT * FROM api_runs ORDER BY id DESC LIMIT 10"
         ).fetchall()
+        run_summaries = load_project_run_summaries(db, project_id)
         return render_template(
             "report.html",
             project=project,
@@ -208,6 +286,7 @@ def create_app(test_config=None):
             category_counts=category_counts,
             api_stats=api_stats,
             api_runs=api_runs,
+            run_summaries=run_summaries,
         )
 
     @app.post("/projects/<int:project_id>/runs")
@@ -270,60 +349,71 @@ def create_app(test_config=None):
         items = db.execute(
             "SELECT * FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
         ).fetchall()
-        status_counts = {status: 0 for status in RUN_STATUS_LABELS}
-        for item in items:
-            status_counts[item["status"]] += 1
-        if status_counts["failed"] or status_counts["blocked"]:
-            release_message = "存在失败或阻塞用例，不建议发布。"
-            release_category = "error"
-        elif items and status_counts["passed"] == len(items):
-            release_message = "全部用例已通过，可以进入发布复核。"
-            release_category = "success"
-        else:
-            release_message = "执行尚未完成，暂不能形成发布结论。"
-            release_category = "info"
         return render_template(
             "run.html",
             run=run,
             items=items,
             status_labels=RUN_STATUS_LABELS,
-            status_counts=status_counts,
-            release_message=release_message,
-            release_category=release_category,
+            summary=summarize_run_items(items),
         )
 
     @app.post("/runs/<int:run_id>/results")
     def save_test_run_results(run_id):
         db = get_db()
         run = db.execute(
-            "SELECT id FROM test_runs WHERE id = ?", (run_id,)
+            """
+            SELECT test_runs.*, projects.requirement
+            FROM test_runs
+            JOIN projects ON projects.id = test_runs.project_id
+            WHERE test_runs.id = ?
+            """,
+            (run_id,),
         ).fetchone()
         if run is None:
             flash("执行批次不存在。", "error")
             return redirect(url_for("index"))
         items = db.execute(
-            "SELECT id FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
+            "SELECT * FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
         ).fetchall()
+        drafts = []
         updates = []
+        error_message = None
         for index, item in enumerate(items, 1):
             item_id = item["id"]
             status = request.form.get(f"status-{item_id}")
-            if status not in RUN_STATUS_LABELS:
-                flash(f"CASE {index:02d} 的执行状态无效，请刷新后重试。", "error")
-                return redirect(url_for("view_test_run", run_id=run_id))
             actual_result = request.form.get(f"actual_result-{item_id}", "").strip()
             blocked_reason = request.form.get(f"blocked_reason-{item_id}", "").strip()
-            if status == "failed" and not actual_result:
-                flash(f"CASE {index:02d} 判定失败时，必须填写实际结果。", "error")
-                return redirect(url_for("view_test_run", run_id=run_id))
-            if status == "blocked" and not blocked_reason:
-                flash(f"CASE {index:02d} 判定阻塞时，必须填写阻塞原因。", "error")
-                return redirect(url_for("view_test_run", run_id=run_id))
+            if status not in RUN_STATUS_LABELS:
+                # 状态本身无效时保留数据库原值，其余字段仍按草稿回显。
+                if error_message is None:
+                    error_message = f"CASE {index:02d} 的执行状态无效，请刷新后重试。"
+                status = item["status"]
+            elif status == "failed" and not actual_result:
+                if error_message is None:
+                    error_message = f"CASE {index:02d} 判定失败时，必须填写实际结果。"
+            elif status == "blocked" and not blocked_reason:
+                if error_message is None:
+                    error_message = f"CASE {index:02d} 判定阻塞时，必须填写阻塞原因。"
+            draft = dict(item)
+            draft["status"] = status
+            draft["actual_result"] = actual_result
+            draft["blocked_reason"] = blocked_reason
+            drafts.append(draft)
             if status != "blocked":
                 blocked_reason = ""
             if status == "not_run":
                 actual_result = ""
             updates.append((status, actual_result, blocked_reason, item_id, run_id))
+        if error_message is not None:
+            # 校验失败直接回显草稿，避免 302 重定向丢掉同轮其他未保存修改。
+            return render_template(
+                "run.html",
+                run=run,
+                items=drafts,
+                status_labels=RUN_STATUS_LABELS,
+                summary=summarize_run_items(drafts),
+                error_message=error_message,
+            ), 400
         with db:
             db.executemany(
                 """

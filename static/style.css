@@ -15,10 +15,10 @@ body {
     background: radial-gradient(circle at top right, #e5eee6, var(--paper) 42%);
     font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
 }
-.page-shell { width: min(1080px, 92%); margin: 0 auto; padding: 56px 0 32px; }
-.hero { margin-bottom: 32px; }
+.page-shell { width: min(1080px, 92%); margin: 0 auto; padding: 40px 0 32px; }
+.hero { margin-bottom: 24px; }
 .eyebrow { color: var(--accent-dark); font-size: 12px; font-weight: 700; letter-spacing: 3px; }
-h1 { margin: 10px 0 6px; font-size: clamp(38px, 6vw, 64px); letter-spacing: -2px; }
+h1 { margin: 10px 0 6px; font-size: clamp(32px, 5vw, 48px); letter-spacing: -1px; }
 .hero p, .section-heading p { margin: 0; color: var(--muted); }
 .panel {
     margin: 20px 0;
@@ -133,6 +133,13 @@ button, .secondary {
 }
 .stat-card b { display: block; font-size: 26px; color: var(--accent-dark); }
 .stat-card span { color: var(--muted); font-size: 13px; }
+/* 指标卡数字沿用状态胶囊语义色，失败与阻塞在扫读时就能跳出。 */
+.stat-card.stat-pass b { color: #275e3d; }
+.stat-card.stat-fail b { color: #84271f; }
+.stat-card.stat-blocked b { color: #71410c; }
+.stat-card.stat-pending b { color: #475453; }
+.run-link { color: var(--accent-dark); font-weight: 700; }
+.field-hint { margin: 6px 0 0; color: #71410c; font-size: 13px; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .run-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
 .run-table th, .run-table td {

@@ -12,7 +12,7 @@
         <header class="hero">
             <span class="eyebrow">TEST RUN</span>
             <h1>执行批次 #{{ run['id'] }}</h1>
-            <p>项目 #{{ run['project_id'] }} · 批次创建于 {{ run['created_at'] }}（UTC）</p>
+            <p>项目 #{{ run['project_id'] }} · 批次创建于 <span class="nowrap">{{ run['created_at'] }}（UTC）</span></p>
         </header>
 
         <nav class="main-nav">
@@ -25,6 +25,9 @@
             <div class="notice {{ 'error' if category == 'error' else 'success' }}" role="alert">{{ message }}</div>
             {% endfor %}
         {% endwith %}
+        {% if error_message %}
+        <div class="notice error" role="alert">{{ error_message }} 本次修改尚未保存，请修正后重新提交。</div>
+        {% endif %}
 
         <div class="notice info" role="note">
             用例内容来自创建批次时的只读用例快照，后续修改原用例不会改写本批次；执行结果可在本页保存。
@@ -44,17 +47,17 @@
                 <div><h2>本轮执行汇总</h2><p>通过率按全部用例计算，未执行不会算作通过。</p></div>
             </div>
             <div class="stat-row">
-                <div class="stat-card"><b>{{ items|length }}</b><span>用例总数</span></div>
-                <div class="stat-card"><b>{{ status_counts['passed'] }}</b><span>通过</span></div>
-                <div class="stat-card"><b>{{ status_counts['failed'] }}</b><span>失败</span></div>
-                <div class="stat-card"><b>{{ status_counts['blocked'] }}</b><span>阻塞</span></div>
-                <div class="stat-card"><b>{{ status_counts['not_run'] }}</b><span>未执行</span></div>
+                <div class="stat-card"><b>{{ summary['total'] }}</b><span>用例总数</span></div>
+                <div class="stat-card stat-pass"><b>{{ summary['passed'] }}</b><span>通过</span></div>
+                <div class="stat-card stat-fail"><b>{{ summary['failed'] }}</b><span>失败</span></div>
+                <div class="stat-card stat-blocked"><b>{{ summary['blocked'] }}</b><span>阻塞</span></div>
+                <div class="stat-card stat-pending"><b>{{ summary['not_run'] }}</b><span>未执行</span></div>
                 <div class="stat-card">
-                    <b>{{ ((status_counts['passed'] / items|length * 100) | round(0) | int) if items else 0 }}%</b>
+                    <b>{{ summary['pass_rate'] }}%</b>
                     <span>通过率</span>
                 </div>
             </div>
-            <div class="notice {{ release_category }}" role="status">{{ release_message }}</div>
+            <div class="notice {{ summary['release_category'] }}" role="status">{{ summary['release_message'] }}</div>
         </section>
 
         <section class="panel">
@@ -103,6 +106,9 @@
                                 <textarea name="actual_result-{{ item['id'] }}" rows="3"
                                     placeholder="记录真实操作后的结果">{{ item['actual_result'] }}</textarea>
                             </label>
+                            <p class="field-hint" data-hint="actual_result-{{ item['id'] }}" hidden>
+                                已切换为通过，原失败记录仍会保留；如不再需要请手动清空。
+                            </p>
                             <label>阻塞原因（阻塞必填）
                                 <textarea name="blocked_reason-{{ item['id'] }}" rows="3"
                                     placeholder="例如：测试环境不可用">{{ item['blocked_reason'] }}</textarea>
@@ -122,5 +128,68 @@
 
         <footer>执行结果必须来自真实操作，AI 不得代替人工判定通过。</footer>
     </main>
+<script>
+(function () {
+    const form = document.querySelector('form[action$="/results"]');
+    if (!form) return;
+    let dirty = false;
+    form.addEventListener('input', function () { dirty = true; });
+    form.addEventListener('change', function () { dirty = true; });
+    form.addEventListener('submit', function () { dirty = false; });
+
+    // 与用例页一致：执行结果有未保存修改时，跳转前先确认，避免静默丢失。
+    document.addEventListener('click', function (event) {
+        if (!dirty) return;
+        const link = event.target.closest('a[href]');
+        if (!link) return;
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (link.origin && link.origin !== window.location.origin) return;
+        if (!window.confirm('执行结果有尚未保存的修改，离开将丢失这些修改。确定继续？')) {
+            event.preventDefault();
+        }
+    });
+
+    const statuses = Array.from(form.querySelectorAll('select[name^="status-"]'));
+    statuses.forEach(function (select) {
+        const itemId = select.name.slice('status-'.length);
+        const actual = form.querySelector('textarea[name="actual_result-' + itemId + '"]');
+        const blocked = form.querySelector('textarea[name="blocked_reason-' + itemId + '"]');
+        const hint = form.querySelector('[data-hint="actual_result-' + itemId + '"]');
+        select.addEventListener('change', function () {
+            // 通过状态允许保留真实执行记录，因此只提示不自动清空。
+            if (hint) {
+                hint.hidden = !(select.value === 'passed' && actual.value.trim() !== '');
+            }
+            actual.setCustomValidity('');
+            blocked.setCustomValidity('');
+        });
+        actual.addEventListener('input', function () { actual.setCustomValidity(''); });
+        blocked.addEventListener('input', function () { blocked.setCustomValidity(''); });
+    });
+
+    // 前端先拦一次必填，减少一次往返；后端仍会完整校验并回显草稿。
+    form.addEventListener('submit', function (event) {
+        for (const select of statuses) {
+            const itemId = select.name.slice('status-'.length);
+            const actual = form.querySelector('textarea[name="actual_result-' + itemId + '"]');
+            const blocked = form.querySelector('textarea[name="blocked_reason-' + itemId + '"]');
+            if (select.value === 'failed' && actual.value.trim() === '') {
+                event.preventDefault();
+                dirty = true;
+                actual.setCustomValidity('判定失败时，必须填写实际结果。');
+                actual.reportValidity();
+                return;
+            }
+            if (select.value === 'blocked' && blocked.value.trim() === '') {
+                event.preventDefault();
+                dirty = true;
+                blocked.setCustomValidity('判定阻塞时，必须填写阻塞原因。');
+                blocked.reportValidity();
+                return;
+            }
+        }
+    });
+})();
+</script>
 </body>
 </html>
