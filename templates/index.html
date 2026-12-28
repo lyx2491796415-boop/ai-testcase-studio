@@ -94,6 +94,23 @@
                     <a class="secondary" href="{{ url_for('report', project_id=project['id']) }}">查看测试报告</a>
                 </div>
             </form>
+            {% if cases %}
+            <form class="create-run-form" method="post"
+                action="{{ url_for('create_test_run', project_id=project['id']) }}">
+                <button class="secondary" type="submit">创建执行批次</button>
+                <p class="empty-tip">保存当前已保存用例的快照，历史批次不会被后续修改覆盖。</p>
+            </form>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if run_summaries %}
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">03</span>
+                <div><h2>历史执行批次</h2><p>共 {{ run_summaries|length }} 个批次，点击批次号可回到对应执行页。</p></div>
+            </div>
+            {% include "_run_summaries.html" %}
         </section>
         {% endif %}
         <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
@@ -123,6 +140,14 @@ form.addEventListener('submit', function () {
             event.preventDefault();
         }
     });
+    const createRunForm = document.querySelector('.create-run-form');
+    if (createRunForm) {
+        createRunForm.addEventListener('submit', function (event) {
+            if (dirty && !window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
+                event.preventDefault();
+            }
+        });
+    }
 })();
 </script>
 </body>

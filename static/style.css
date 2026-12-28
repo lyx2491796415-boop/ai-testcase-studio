@@ -15,10 +15,10 @@ body {
     background: radial-gradient(circle at top right, #e5eee6, var(--paper) 42%);
     font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
 }
-.page-shell { width: min(1080px, 92%); margin: 0 auto; padding: 56px 0 32px; }
-.hero { margin-bottom: 32px; }
+.page-shell { width: min(1080px, 92%); margin: 0 auto; padding: 40px 0 32px; }
+.hero { margin-bottom: 24px; }
 .eyebrow { color: var(--accent-dark); font-size: 12px; font-weight: 700; letter-spacing: 3px; }
-h1 { margin: 10px 0 6px; font-size: clamp(38px, 6vw, 64px); letter-spacing: -2px; }
+h1 { margin: 10px 0 6px; font-size: clamp(32px, 5vw, 48px); letter-spacing: -1px; }
 .hero p, .section-heading p { margin: 0; color: var(--muted); }
 .panel {
     margin: 20px 0;
@@ -133,6 +133,14 @@ button, .secondary {
 }
 .stat-card b { display: block; font-size: 26px; color: var(--accent-dark); }
 .stat-card span { color: var(--muted); font-size: 13px; }
+/* 指标卡数字沿用状态胶囊语义色，失败与阻塞在扫读时就能跳出。 */
+.stat-card.stat-pass b { color: #275e3d; }
+.stat-card.stat-fail b { color: #84271f; }
+.stat-card.stat-blocked b { color: #71410c; }
+.stat-card.stat-pending b { color: #475453; }
+.run-link { color: var(--accent-dark); font-weight: 700; }
+.field-hint { display: block; margin: 6px 0 0; color: #71410c; font-size: 13px; }
+.field-hint[hidden] { display: none; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .run-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
 .run-table th, .run-table td {
@@ -142,9 +150,15 @@ button, .secondary {
 }
 .run-table th { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .url-cell { max-width: 260px; word-break: break-all; }
-.note-cell { max-width: 220px; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; }
+.note-cell {
+    max-width: 220px;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    font-size: 14px;
+    white-space: pre-wrap;
+}
 .nowrap { white-space: nowrap; }
-.tag-pass, .tag-fail {
+.tag-pass, .tag-fail, .tag-pending, .tag-blocked {
     display: inline-block;
     padding: 3px 10px;
     border-radius: 999px;
@@ -154,6 +168,8 @@ button, .secondary {
 }
 .tag-pass { color: #275e3d; background: #e3f2e6; }
 .tag-fail { color: #84271f; background: #ffe7e0; }
+.tag-pending { color: #475453; background: #e9ede6; }
+.tag-blocked { color: #71410c; background: #fff0d5; }
 .empty-tip { color: var(--muted); }
 .report-requirement {
     margin: 0;
@@ -162,6 +178,34 @@ button, .secondary {
     border-radius: 10px;
     line-height: 1.8;
     white-space: pre-wrap;
+}
+.run-item-list { display: grid; gap: 14px; }
+.run-item-card {
+    padding: 18px;
+    background: #f8f8f3;
+    border-radius: 14px;
+}
+.run-item-card h3 { margin: 0 0 6px; font-size: 17px; }
+.run-category { margin: 0; color: var(--muted); font-size: 13px; }
+.run-snapshot {
+    margin: 14px 0;
+    padding: 14px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.field-label { color: var(--muted); font-size: 13px; }
+.run-snapshot .note-cell { max-width: none; margin: 6px 0 0; line-height: 1.7; }
+.run-result-fields {
+    display: grid;
+    grid-template-columns: 160px 1fr 1fr;
+    gap: 12px;
+    margin-top: 12px;
+}
+.run-result-fields label { color: var(--muted); font-size: 13px; }
+.run-result-fields select, .run-result-fields textarea { margin-top: 6px; }
+@media (max-width: 800px) {
+    .run-result-fields { grid-template-columns: 1fr; }
 }
 @media print {
     @page { margin: 14mm; }

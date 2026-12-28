@@ -29,6 +29,83 @@ load_dotenv()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+RUN_STATUS_LABELS = {
+    "not_run": "未执行",
+    "passed": "通过",
+    "failed": "失败",
+    "blocked": "阻塞",
+}
+
+
+def build_run_summary(total, passed, failed, blocked, not_run):
+    """汇总执行结果。通过率向下取整，非全通过封顶 99%，避免与发布结论冲突。"""
+    if total and passed == total:
+        pass_rate = 100
+    elif total:
+        # 纯整数运算，避免 29/100*100=28.999… 被 int() 错算成 28。
+        pass_rate = min(99, passed * 100 // total)
+    else:
+        pass_rate = 0
+    if failed or blocked:
+        release_message = "存在失败或阻塞用例，不建议发布。"
+        release_category = "error"
+    elif total and passed == total:
+        release_message = "全部用例已通过，可以进入发布复核。"
+        release_category = "success"
+    else:
+        release_message = "执行尚未完成，暂不能形成发布结论。"
+        release_category = "info"
+    return {
+        "total": total,
+        "passed": passed,
+        "failed": failed,
+        "blocked": blocked,
+        "not_run": not_run,
+        "pass_rate": pass_rate,
+        "release_message": release_message,
+        "release_category": release_category,
+    }
+
+
+def summarize_run_items(items):
+    counts = {status: 0 for status in RUN_STATUS_LABELS}
+    for item in items:
+        counts[item["status"]] += 1
+    return build_run_summary(
+        len(items),
+        counts["passed"],
+        counts["failed"],
+        counts["blocked"],
+        counts["not_run"],
+    )
+
+
+def load_project_run_summaries(db, project_id):
+    """读取项目历史执行批次及各自汇总，供首页入口与报告页共用。"""
+    runs = db.execute(
+        "SELECT * FROM test_runs WHERE project_id = ? ORDER BY id DESC",
+        (project_id,),
+    ).fetchall()
+    summaries = []
+    for run in runs:
+        row = db.execute(
+            """
+            SELECT COUNT(*) AS total,
+                COALESCE(SUM(status = 'passed'), 0) AS passed,
+                COALESCE(SUM(status = 'failed'), 0) AS failed,
+                COALESCE(SUM(status = 'blocked'), 0) AS blocked,
+                COALESCE(SUM(status = 'not_run'), 0) AS not_run
+            FROM test_run_items WHERE run_id = ?
+            """,
+            (run["id"],),
+        ).fetchone()
+        summary = build_run_summary(
+            row["total"], row["passed"], row["failed"],
+            row["blocked"], row["not_run"],
+        )
+        summary["run"] = run
+        summaries.append(summary)
+    return summaries
 
 
 def create_app(test_config=None):
@@ -71,8 +148,15 @@ def create_app(test_config=None):
         projects = db.execute(
             "SELECT id, requirement FROM projects ORDER BY id DESC"
         ).fetchall()
+        run_summaries = (
+            load_project_run_summaries(db, project["id"]) if project else []
+        )
         return render_template(
-            "index.html", project=project, cases=cases, projects=projects
+            "index.html",
+            project=project,
+            cases=cases,
+            projects=projects,
+            run_summaries=run_summaries,
         )
 
     @app.post("/generate")
@@ -195,6 +279,7 @@ def create_app(test_config=None):
         api_runs = db.execute(
             "SELECT * FROM api_runs ORDER BY id DESC LIMIT 10"
         ).fetchall()
+        run_summaries = load_project_run_summaries(db, project_id)
         return render_template(
             "report.html",
             project=project,
@@ -202,7 +287,146 @@ def create_app(test_config=None):
             category_counts=category_counts,
             api_stats=api_stats,
             api_runs=api_runs,
+            run_summaries=run_summaries,
         )
+
+    @app.post("/projects/<int:project_id>/runs")
+    def create_test_run(project_id):
+        db = get_db()
+        project = db.execute(
+            "SELECT id FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            flash("项目不存在，请先生成测试用例。", "error")
+            return redirect(url_for("index"))
+        cases = db.execute(
+            "SELECT * FROM test_cases WHERE project_id = ? ORDER BY id",
+            (project_id,),
+        ).fetchall()
+        if not cases:
+            flash("该项目还没有测试用例，请先创建并保存用例。", "error")
+            return redirect(url_for("index", project_id=project_id))
+        with db:
+            cursor = db.execute(
+                "INSERT INTO test_runs (project_id) VALUES (?)", (project_id,)
+            )
+            run_id = cursor.lastrowid
+            db.executemany(
+                """
+                INSERT INTO test_run_items
+                    (run_id, case_id, title, category, steps, expected)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        run_id,
+                        case["id"],
+                        case["title"],
+                        case["category"],
+                        case["steps"],
+                        case["expected"],
+                    )
+                    for case in cases
+                ],
+            )
+        flash("执行批次已创建，并保存了当前用例快照。", "success")
+        return redirect(url_for("view_test_run", run_id=run_id))
+
+    @app.get("/runs/<int:run_id>")
+    def view_test_run(run_id):
+        db = get_db()
+        run = db.execute(
+            """
+            SELECT test_runs.*, projects.requirement
+            FROM test_runs
+            JOIN projects ON projects.id = test_runs.project_id
+            WHERE test_runs.id = ?
+            """,
+            (run_id,),
+        ).fetchone()
+        if run is None:
+            flash("执行批次不存在。", "error")
+            return redirect(url_for("index"))
+        items = db.execute(
+            "SELECT * FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
+        ).fetchall()
+        return render_template(
+            "run.html",
+            run=run,
+            items=items,
+            status_labels=RUN_STATUS_LABELS,
+            summary=summarize_run_items(items),
+        )
+
+    @app.post("/runs/<int:run_id>/results")
+    def save_test_run_results(run_id):
+        db = get_db()
+        run = db.execute(
+            """
+            SELECT test_runs.*, projects.requirement
+            FROM test_runs
+            JOIN projects ON projects.id = test_runs.project_id
+            WHERE test_runs.id = ?
+            """,
+            (run_id,),
+        ).fetchone()
+        if run is None:
+            flash("执行批次不存在。", "error")
+            return redirect(url_for("index"))
+        items = db.execute(
+            "SELECT * FROM test_run_items WHERE run_id = ? ORDER BY id", (run_id,)
+        ).fetchall()
+        drafts = []
+        updates = []
+        error_message = None
+        for index, item in enumerate(items, 1):
+            item_id = item["id"]
+            status = request.form.get(f"status-{item_id}")
+            actual_result = request.form.get(f"actual_result-{item_id}", "").strip()
+            blocked_reason = request.form.get(f"blocked_reason-{item_id}", "").strip()
+            if status not in RUN_STATUS_LABELS:
+                # 状态本身无效时保留数据库原值，其余字段仍按草稿回显。
+                if error_message is None:
+                    error_message = f"CASE {index:02d} 的执行状态无效，请刷新后重试。"
+                status = item["status"]
+            elif status == "failed" and not actual_result:
+                if error_message is None:
+                    error_message = f"CASE {index:02d} 判定失败时，必须填写实际结果。"
+            elif status == "blocked" and not blocked_reason:
+                if error_message is None:
+                    error_message = f"CASE {index:02d} 判定阻塞时，必须填写阻塞原因。"
+            draft = dict(item)
+            draft["status"] = status
+            draft["actual_result"] = actual_result
+            draft["blocked_reason"] = blocked_reason
+            drafts.append(draft)
+            if status != "blocked":
+                blocked_reason = ""
+            if status == "not_run":
+                actual_result = ""
+            updates.append((status, actual_result, blocked_reason, item_id, run_id))
+        if error_message is not None:
+            # 校验失败直接回显草稿，避免 302 重定向丢掉同轮其他未保存修改。
+            return render_template(
+                "run.html",
+                run=run,
+                items=drafts,
+                status_labels=RUN_STATUS_LABELS,
+                summary=summarize_run_items(drafts),
+                error_message=error_message,
+            ), 400
+        with db:
+            db.executemany(
+                """
+                UPDATE test_run_items
+                SET status = ?, actual_result = ?, blocked_reason = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND run_id = ?
+                """,
+                updates,
+            )
+        flash("执行结果已保存。", "success")
+        return redirect(url_for("view_test_run", run_id=run_id))
 
     @app.get("/api-test")
     def api_test():
@@ -303,6 +527,31 @@ def init_db():
             expected TEXT NOT NULL,
             FOREIGN KEY (project_id) REFERENCES projects (id)
         );
+        CREATE TABLE IF NOT EXISTS test_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (project_id) REFERENCES projects (id)
+        );
+        CREATE TABLE IF NOT EXISTS test_run_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id INTEGER NOT NULL,
+            case_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            steps TEXT NOT NULL,
+            expected TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'not_run'
+                CHECK (status IN ('not_run', 'passed', 'failed', 'blocked')),
+            actual_result TEXT NOT NULL DEFAULT '',
+            blocked_reason TEXT NOT NULL DEFAULT '',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (run_id) REFERENCES test_runs (id),
+            FOREIGN KEY (case_id) REFERENCES test_cases (id),
+            UNIQUE (run_id, case_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_test_runs_project_id
+            ON test_runs (project_id);
         CREATE TABLE IF NOT EXISTS api_runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             url TEXT NOT NULL,
