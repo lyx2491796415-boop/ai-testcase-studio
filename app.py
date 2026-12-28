@@ -326,7 +326,7 @@ def create_app(test_config=None):
             api_runs=api_runs,
             run_summaries=run_summaries,
             defect_counts=defect_counts,
-            defect_status_labels=DEFECT_STATUS_LABELS,
+
         )
 
     @app.post("/projects/<int:project_id>/runs")
@@ -474,20 +474,27 @@ def create_app(test_config=None):
                 """,
                 updates,
             )
+            reopened_count = 0
             if failed_case_ids:
-                # 已修复缺陷遇到同用例复测失败，自动退回待处理；已关闭不重开。
+                # 只有登记后新建批次的复测失败才退回；重存历史原批次不算复测。
+                # 已关闭缺陷不参与联动，保持关闭结论。
                 placeholders = ",".join("?" for _ in failed_case_ids)
-                db.execute(
+                cursor = db.execute(
                     f"""
                     UPDATE defects
                     SET status = 'open', retest_run_id = NULL, closed_at = NULL,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE project_id = ? AND status = 'fixed'
+                        AND retest_after_run_id < ?
                         AND case_id IN ({placeholders})
                     """,
-                    (run["project_id"], *failed_case_ids),
+                    (run["project_id"], run_id, *failed_case_ids),
                 )
-        flash("执行结果已保存。", "success")
+                reopened_count = cursor.rowcount
+        message = "执行结果已保存。"
+        if reopened_count:
+            message += f" {reopened_count} 个已修复缺陷因复测失败退回待处理。"
+        flash(message, "success")
         return redirect(url_for("view_test_run", run_id=run_id))
 
     @app.route("/run-items/<int:item_id>/defects/new", methods=("GET", "POST"))
@@ -526,6 +533,7 @@ def create_app(test_config=None):
                     submit_label="保存缺陷",
                     defect={"title": title, "description": description},
                     item=item,
+                    project_id=item["project_id"],
                     error_message="缺陷标题不能为空。",
                 ), 400
             # 关闭证据必须来自登记之后新建的批次，旧通过批次不能绕过。
@@ -534,18 +542,25 @@ def create_app(test_config=None):
                 "WHERE project_id = ?",
                 (item["project_id"],),
             ).fetchone()["max_id"]
-            with db:
-                db.execute(
-                    """
-                    INSERT INTO defects
-                        (project_id, run_id, run_item_id, case_id, title,
-                         description, retest_after_run_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        item["project_id"], item["run_id"], item_id,
-                        item["case_id"], title, description, baseline,
-                    ),
+            try:
+                with db:
+                    db.execute(
+                        """
+                        INSERT INTO defects
+                            (project_id, run_id, run_item_id, case_id, title,
+                             description, retest_after_run_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            item["project_id"], item["run_id"], item_id,
+                            item["case_id"], title, description, baseline,
+                        ),
+                    )
+            except sqlite3.IntegrityError:
+                # 并发重复提交时由唯一约束兜底，不向用户暴露 500。
+                flash("该执行条目已登记过缺陷，请在缺陷列表中继续处理。", "error")
+                return redirect(
+                    url_for("list_defects", project_id=item["project_id"])
                 )
             flash("缺陷已登记，修复后需在新批次复测通过才能关闭。", "success")
             return redirect(url_for("list_defects", project_id=item["project_id"]))
@@ -556,6 +571,7 @@ def create_app(test_config=None):
             submit_label="保存缺陷",
             defect={"title": item["title"], "description": item["actual_result"]},
             item=item,
+            project_id=item["project_id"],
         )
 
     @app.route("/defects/<int:defect_id>/edit", methods=("GET", "POST"))
@@ -581,6 +597,7 @@ def create_app(test_config=None):
                     submit_label="保存修改",
                     defect={"title": title, "description": description},
                     item=item,
+                    project_id=defect["project_id"],
                     error_message="缺陷标题不能为空。",
                 ), 400
             with db:
@@ -598,6 +615,7 @@ def create_app(test_config=None):
             submit_label="保存修改",
             defect=defect,
             item=item,
+            project_id=defect["project_id"],
         )
 
     @app.get("/projects/<int:project_id>/defects")
@@ -616,11 +634,29 @@ def create_app(test_config=None):
         counts = {status: 0 for status in DEFECT_STATUS_LABELS}
         for defect in defects:
             counts[defect["status"]] += 1
-        retest_options = {
-            defect["id"]: list_retest_runs(db, defect)
-            for defect in defects
-            if defect["status"] == "fixed"
-        }
+        retest_options = {defect["id"]: [] for defect in defects}
+        # 一次联表取出所有已修复缺陷的候选复测批次，避免逐缺陷查库。
+        option_rows = db.execute(
+            """
+            SELECT defects.id AS defect_id,
+                test_runs.id AS run_id, test_runs.created_at
+            FROM defects
+            JOIN test_runs
+                ON test_runs.project_id = defects.project_id
+                AND test_runs.id > defects.retest_after_run_id
+            JOIN test_run_items
+                ON test_run_items.run_id = test_runs.id
+                AND test_run_items.case_id = defects.case_id
+                AND test_run_items.status = 'passed'
+            WHERE defects.project_id = ? AND defects.status = 'fixed'
+            ORDER BY test_runs.id DESC
+            """,
+            (project_id,),
+        ).fetchall()
+        for row in option_rows:
+            retest_options[row["defect_id"]].append(
+                {"id": row["run_id"], "created_at": row["created_at"]}
+            )
         return render_template(
             "defects.html",
             project=project,

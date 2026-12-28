@@ -157,6 +157,9 @@
         if (link.origin && link.origin !== window.location.origin) return;
         if (!window.confirm('执行结果有尚未保存的修改，离开将丢失这些修改。确定继续？')) {
             event.preventDefault();
+        } else {
+            // 已确认离开，清除脏标记，避免跳转时再触发 beforeunload 二次弹窗。
+            dirty = false;
         }
     });
 
@@ -174,7 +177,7 @@
         const blocked = form.querySelector('textarea[name="blocked_reason-' + itemId + '"]');
         const hint = form.querySelector('[data-hint="actual_result-' + itemId + '"]');
         select.dataset.previous = select.value;
-        // 只有"非通过切入通过"才需要提示；常态通过补记录不打扰。
+        // 只有"失败切回通过"才提示残留记录；未执行首次通过属正常判定，不打扰。
         let hintArmed = false;
         function refreshHint() {
             if (hint) {
@@ -182,7 +185,7 @@
             }
         }
         select.addEventListener('change', function () {
-            hintArmed = select.dataset.previous !== 'passed' && select.value === 'passed';
+            hintArmed = select.dataset.previous === 'failed' && select.value === 'passed';
             select.dataset.previous = select.value;
             refreshHint();
             actual.setCustomValidity('');

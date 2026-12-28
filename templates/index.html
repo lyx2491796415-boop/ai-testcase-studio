@@ -145,13 +145,19 @@ form.addEventListener('submit', function () {
         if (link.origin && link.origin !== window.location.origin) return;
         if (!window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
             event.preventDefault();
+        } else {
+            // 已确认离开，清除脏标记，避免跳转时再触发 beforeunload 二次弹窗。
+            dirty = false;
         }
     });
     const createRunForm = document.querySelector('.create-run-form');
     if (createRunForm) {
         createRunForm.addEventListener('submit', function (event) {
-            if (dirty && !window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
+            if (!dirty) return;
+            if (!window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
                 event.preventDefault();
+            } else {
+                dirty = false;
             }
         });
     }

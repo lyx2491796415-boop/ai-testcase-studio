@@ -50,7 +50,7 @@
                     <thead>
                         <tr>
                             <th>编号</th><th>缺陷标题</th><th>发现批次</th><th>状态</th>
-                            <th>登记时间</th><th>复测批次</th><th>操作</th>
+                            <th>登记时间（UTC）</th><th>复测批次</th><th class="print-hidden">操作</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -66,8 +66,12 @@
                             </td>
                             <td><span class="{{ tag_class }}">{{ status_labels[defect['status']] }}</span></td>
                             <td class="nowrap">{{ defect['created_at'] }}</td>
-                            <td class="nowrap">{{ '#' ~ defect['retest_run_id'] if defect['retest_run_id'] else '—' }}</td>
-                            <td>
+                            <td class="nowrap">
+                                {% if defect['retest_run_id'] %}
+                                <a class="run-link" href="{{ url_for('view_test_run', run_id=defect['retest_run_id']) }}">#{{ defect['retest_run_id'] }}</a>
+                                {% else %}—{% endif %}
+                            </td>
+                            <td class="print-hidden">
                                 <div class="defect-actions">
                                     <a class="run-link" href="{{ url_for('edit_defect', defect_id=defect['id']) }}">编辑</a>
                                     {% if defect['status'] == 'open' %}
@@ -82,7 +86,7 @@
                                             <input type="hidden" name="action" value="close">
                                             <select name="retest_run_id" required>
                                                 {% for run in options %}
-                                                <option value="{{ run['id'] }}">复测批次 #{{ run['id'] }} · {{ run['created_at'] }}</option>
+                                                <option value="{{ run['id'] }}">复测批次 #{{ run['id'] }} · {{ run['created_at'] }}（UTC）</option>
                                                 {% endfor %}
                                             </select>
                                             <button class="primary" type="submit">复测通过并关闭</button>

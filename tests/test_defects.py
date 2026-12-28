@@ -274,3 +274,134 @@ def test_get_results_redirects_back_to_run(app, client):
 
     assert response.status_code == 302
     assert response.headers["Location"].endswith(f"/runs/{run_id}")
+
+def test_resaving_original_run_does_not_reopen_fixed_defect(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+
+    # 重存原发现批次（含原失败条目）只是补录历史，不算复测，不能退回。
+    save_results(
+        app, client, defect["run_id"],
+        ["failed", "passed", "passed"], {0: "原批次补录"},
+    )
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+    new_run_id = create_run(client, project_id)
+    save_results(
+        app, client, new_run_id, ["failed", "passed", "passed"], {0: "复测仍失败"}
+    )
+    assert get_defect(app, defect["id"])["status"] == "open"
+    body = client.get(f"/runs/{new_run_id}").get_data(as_text=True)
+    assert "1 个已修复缺陷因复测失败退回待处理" in body
+
+
+def test_close_rejects_passed_run_created_before_registration(app, client):
+    project_id = create_project(client)
+    old_run_id = create_run(client, project_id)
+    save_results(app, client, old_run_id, ["passed", "passed", "passed"])
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+
+    response = close_defect(client, defect, old_run_id)
+
+    assert "关闭失败" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+
+def test_close_rejects_run_from_another_project(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+    other_project_id = create_project(client)
+    other_run_id = create_run(client, other_project_id)
+    save_results(app, client, other_run_id, ["passed", "passed", "passed"])
+
+    response = close_defect(client, defect, other_run_id)
+
+    assert "关闭失败" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+
+def test_invalid_transitions_and_missing_defect_are_handled(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+
+    # open 不能直接关闭，非法 action 也不能改变状态。
+    response = close_defect(client, defect, defect["run_id"])
+    assert "当前状态不允许该操作" in response.get_data(as_text=True)
+    response = client.post(
+        f"/defects/{defect['id']}/status",
+        data={"action": "destroy"},
+        follow_redirects=True,
+    )
+    assert "当前状态不允许该操作" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "open"
+
+    response = client.post(
+        "/defects/999/status", data={"action": "fixed"}, follow_redirects=True
+    )
+    assert "缺陷不存在" in response.get_data(as_text=True)
+
+    # 已关闭后不能退回已修复。
+    mark_fixed(client, defect)
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["passed", "passed", "passed"])
+    close_defect(client, defect, new_run_id)
+    response = client.post(
+        f"/defects/{defect['id']}/status",
+        data={"action": "fixed"},
+        follow_redirects=True,
+    )
+    assert "当前状态不允许该操作" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "closed"
+
+
+def test_edit_blank_title_returns_400_without_overwriting(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id, title="原标题")
+
+    response = client.post(
+        f"/defects/{defect['id']}/edit",
+        data={"title": "   ", "description": "新描述"},
+    )
+
+    assert response.status_code == 400
+    assert "缺陷标题不能为空" in response.get_data(as_text=True)
+    assert "新描述" in response.get_data(as_text=True)
+    unchanged = get_defect(app, defect["id"])
+    assert unchanged["title"] == "原标题"
+    assert unchanged["description"] == "连续输错后仍可登录"
+
+
+def test_defect_counts_are_exact_with_mixed_statuses(app, client):
+    project_id = create_project(client)
+    first = create_defect(app, client, project_id, title="缺陷一")
+    second = create_defect(app, client, project_id, title="缺陷二")
+    third = create_defect(app, client, project_id, title="缺陷三")
+    # 先建完全部缺陷再标记，避免标记后新批次的失败触发正常退回。
+    mark_fixed(client, second)
+    mark_fixed(client, third)
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["passed", "passed", "passed"])
+    close_defect(client, third, new_run_id)
+    assert get_defect(app, first["id"])["status"] == "open"
+
+    for path in (f"/projects/{project_id}/defects", f"/projects/{project_id}/report"):
+        body = client.get(path).get_data(as_text=True)
+        assert "<b>3</b><span>缺陷总数</span>" in body
+        assert "<b>1</b><span>待处理</span>" in body
+        assert "<b>1</b><span>已修复</span>" in body
+        assert "<b>1</b><span>已关闭</span>" in body
+
+
+def test_fixed_defect_not_reopened_by_blocked_or_not_run(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["blocked", "passed", "passed"])
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+    save_results(app, client, new_run_id, ["not_run", "passed", "passed"])
+    assert get_defect(app, defect["id"])["status"] == "fixed"
