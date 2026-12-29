@@ -80,14 +80,15 @@ def test_export_csv(client):
     assert len(rows) == 4
 
 
-def test_export_link_marks_download_to_keep_unsaved_guard(client):
+def test_export_link_warns_old_data_but_keeps_unsaved_guard(client):
     project_id = create_project(client)
     page = client.get(f"/?project_id={project_id}").get_data(as_text=True)
-    # 导出是下载不跳页，链接必须带 download 属性，前端据此跳过离开确认，
-    # 避免误清「未保存修改」的脏标记导致后续刷新不再提醒。
+    # 导出是下载不跳页，链接带 download 属性，前端据此改走「旧数据提示」
+    # 分支：确认后下载且保留脏标记，取消则不下载，均不影响后续离开提醒。
     assert re.search(
         r'<a[^>]*href="/projects/%s/export"[^>]*download' % project_id, page
     )
+    assert "导出的将是保存前的旧数据" in page
 
 
 def test_history_list_shows_past_projects(client):
@@ -170,6 +171,28 @@ def test_report_page_shows_summary(app, client):
     assert "<th>备注</th>" in body
     assert "connection refused" in body
     assert body.count('onclick="window.print()"') == 2
+
+
+def test_report_notes_api_table_shows_only_latest_ten(app, client):
+    project_id = create_project(client)
+    with app.app_context():
+        db = get_db()
+        for index in range(11):
+            db.execute(
+                "INSERT INTO api_runs "
+                "(url, method, status_code, response_ms, passed, error) "
+                "VALUES (?, 'GET', 200, 10, 1, NULL)",
+                (f"https://example.com/api/{index}",),
+            )
+        db.commit()
+
+    body = client.get(f"/projects/{project_id}/report").get_data(as_text=True)
+
+    assert "仅显示最近 10 条记录" in body
+    # 汇总显示全部 11 次，明细表只渲染最近 10 行。
+    assert "<b>11</b><span>总执行次数</span>" in body
+    assert body.count("<td class=\"url-cell\">") == 10
+    assert "example.com/api/0" not in body
 
 
 def test_report_missing_project_redirects(client):

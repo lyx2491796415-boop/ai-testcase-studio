@@ -110,6 +110,7 @@
                 <div class="stat-card"><b>{{ ((api_stats['passed'] / api_stats['total'] * 100) | round(0) | int) if api_stats['total'] else 0 }}%</b><span>通过率</span></div>
             </div>
             {% if api_runs %}
+            <p class="empty-tip">仅显示最近 10 条记录，完整记录请见接口测试页。</p>
             <div class="table-wrap">
                 <table class="run-table">
                     <thead>
