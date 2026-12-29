@@ -585,6 +585,22 @@ def create_app(test_config=None):
         if existing:
             flash("该执行条目已登记过缺陷，请在缺陷列表中继续处理。", "error")
             return redirect(url_for("list_defects", project_id=item["project_id"]))
+        # 页面入口已收口，服务端同样拦截：同用例存在未关闭缺陷时
+        # 不允许绕过页面直接登记，避免同一问题重复开单。
+        case_open_defect = db.execute(
+            """
+            SELECT id FROM defects
+            WHERE project_id = ? AND case_id = ? AND status != 'closed'
+            """,
+            (item["project_id"], item["case_id"]),
+        ).fetchone()
+        if case_open_defect:
+            flash(
+                f"该用例已有未关闭缺陷 #{case_open_defect['id']}，"
+                "请在缺陷列表中继续处理。",
+                "error",
+            )
+            return redirect(url_for("list_defects", project_id=item["project_id"]))
         if request.method == "POST":
             title = request.form.get("title", "").strip()
             description = request.form.get("description", "").strip()

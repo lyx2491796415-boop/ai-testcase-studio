@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from app import create_app, get_db
@@ -58,12 +60,14 @@ def save_results(app, client, run_id, statuses, actual_results=None):
     assert response.status_code == 302
 
 
-def create_defect(app, client, project_id, title="密码错误后未锁定"):
+def create_defect(app, client, project_id, title="密码错误后未锁定",
+                  item_index=0):
+    """登记一个缺陷，item_index 指定失败的是快照中第几条用例。"""
     run_id = create_run(client, project_id)
-    save_results(
-        app, client, run_id, ["failed", "passed", "passed"], {0: "实际仍可登录"}
-    )
-    item = get_run_items(app, run_id)[0]
+    statuses = ["passed", "passed", "passed"]
+    statuses[item_index] = "failed"
+    save_results(app, client, run_id, statuses, {item_index: "实际仍可登录"})
+    item = get_run_items(app, run_id)[item_index]
     response = client.post(
         f"/run-items/{item['id']}/defects/new",
         data={"title": title, "description": "连续输错后仍可登录"},
@@ -412,9 +416,10 @@ def test_edit_blank_title_returns_400_without_overwriting(app, client):
 
 def test_defect_counts_are_exact_with_mixed_statuses(app, client):
     project_id = create_project(client)
-    first = create_defect(app, client, project_id, title="缺陷一")
-    second = create_defect(app, client, project_id, title="缺陷二")
-    third = create_defect(app, client, project_id, title="缺陷三")
+    # 同用例未关闭缺陷不允许重复登记，三个缺陷分别落在不同用例上。
+    first = create_defect(app, client, project_id, title="缺陷一", item_index=0)
+    second = create_defect(app, client, project_id, title="缺陷二", item_index=1)
+    third = create_defect(app, client, project_id, title="缺陷三", item_index=2)
     # 先建完全部缺陷再标记，避免标记后新批次的失败触发正常退回。
     mark_fixed(client, second)
     mark_fixed(client, third)
@@ -429,6 +434,94 @@ def test_defect_counts_are_exact_with_mixed_statuses(app, client):
         assert "<b>1</b><span>待处理</span>" in body
         assert "<b>1</b><span>已修复</span>" in body
         assert "<b>1</b><span>已关闭</span>" in body
+
+
+def test_register_rejected_when_case_has_open_defect(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+
+    # 同用例在新批次再次失败，服务端同样拒绝重复登记（绕过页面入口）。
+    run_id = create_run(client, project_id)
+    save_results(
+        app, client, run_id, ["failed", "passed", "passed"], {0: "再次失败"}
+    )
+    item = get_run_items(app, run_id)[0]
+    response = client.post(
+        f"/run-items/{item['id']}/defects/new",
+        data={"title": "重复登记", "description": "绕过页面"},
+        follow_redirects=True,
+    )
+    assert f"该用例已有未关闭缺陷 #{defect['id']}" in response.get_data(
+        as_text=True
+    )
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM defects WHERE case_id = ?",
+            (defect["case_id"],),
+        ).fetchone()["c"]
+    assert count == 1
+
+    # GET 表单页同样被拦截，不给重复登记入口。
+    response = client.get(
+        f"/run-items/{item['id']}/defects/new", follow_redirects=True
+    )
+    assert "该用例已有未关闭缺陷" in response.get_data(as_text=True)
+
+
+def test_close_rejects_passed_run_created_before_registration(app, client):
+    project_id = create_project(client)
+    # 先失败建发现批次，再建一个通过批次，最后才登记缺陷：
+    # 登记时基线取当时最新批次，登记前建好的通过批次不能作为关闭证据。
+    run_id = create_run(client, project_id)
+    save_results(
+        app, client, run_id, ["failed", "passed", "passed"], {0: "发现失败"}
+    )
+    item = get_run_items(app, run_id)[0]
+    passed_run_id = create_run(client, project_id)
+    save_results(app, client, passed_run_id, ["passed", "passed", "passed"])
+    response = client.post(
+        f"/run-items/{item['id']}/defects/new",
+        data={"title": "发现后才登记", "description": "验证基线"},
+    )
+    assert response.status_code == 302
+    defect = get_defect(app, 1)
+    assert defect["retest_after_run_id"] == int(passed_run_id)
+
+    mark_fixed(client, defect)
+    response = close_defect(client, defect, passed_run_id)
+    assert "关闭失败" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+
+def test_retest_dropdown_lists_candidate_runs(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["passed", "passed", "passed"])
+    body = client.get(f"/projects/{project_id}/defects").get_data(as_text=True)
+
+    assert "暂无有效复测批次" not in body
+    assert f'<option value="{new_run_id}">复测批次 #{new_run_id}' in body
+    assert "（UTC）" in body
+
+
+def test_run_item_unique_constraint_blocks_double_insert(app, client):
+    # 并发双击等极端场景由 run_item_id 唯一约束兜底，不产生双缺陷。
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    with app.app_context():
+        with pytest.raises(sqlite3.IntegrityError):
+            get_db().execute(
+                "INSERT INTO defects "
+                "(project_id, run_id, run_item_id, case_id, title) "
+                "VALUES (?, ?, ?, ?, '并发重复')",
+                (
+                    defect["project_id"], defect["run_id"],
+                    defect["run_item_id"], defect["case_id"],
+                ),
+            )
 
 
 def test_fixed_defect_not_reopened_by_blocked_or_not_run(app, client):
