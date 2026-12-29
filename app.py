@@ -121,7 +121,7 @@ def load_defect_ids_by_run_item(db, run_id):
 
 
 def list_retest_runs(db, defect):
-    """可作为关闭证据的批次：最近一次同用例失败之后新建，且同用例已实测通过。"""
+    """可作为关闭证据的批次：登记缺陷及最近一次同用例失败之后新建，且同用例已实测通过。"""
     return db.execute(
         """
         SELECT test_runs.id, test_runs.created_at
@@ -235,6 +235,12 @@ def create_app(test_config=None):
     @app.post("/projects/<int:project_id>/cases")
     def save_cases(project_id):
         db = get_db()
+        project = db.execute(
+            "SELECT id FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            flash("项目不存在，请先生成测试用例。", "error")
+            return redirect(url_for("index"))
         case_ids = request.form.getlist("case_id")
         titles = request.form.getlist("title")
         categories = request.form.getlist("category")
@@ -262,7 +268,14 @@ def create_app(test_config=None):
 
     @app.get("/projects/<int:project_id>/export")
     def export_cases(project_id):
-        rows = get_db().execute(
+        db = get_db()
+        project = db.execute(
+            "SELECT id FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            flash("项目不存在，请先生成测试用例。", "error")
+            return redirect(url_for("index"))
+        rows = db.execute(
             """
             SELECT title, category, steps, expected
             FROM test_cases WHERE project_id = ? ORDER BY id
@@ -275,9 +288,10 @@ def create_app(test_config=None):
         for row in rows:
             writer.writerow([row["title"], row["category"], row["steps"], row["expected"]])
         content = "\ufeff" + output.getvalue()
+        # text/* 由 Flask 自动补 charset=utf-8，重复写会出现两个 charset。
         return Response(
             content,
-            mimetype="text/csv; charset=utf-8",
+            mimetype="text/csv",
             headers={
                 "Content-Disposition": (
                     f"attachment; filename=test-cases-{project_id}.csv"
@@ -705,7 +719,7 @@ def create_app(test_config=None):
             valid_ids = [row["id"] for row in list_retest_runs(db, defect)]
             if retest_run_id not in valid_ids:
                 flash(
-                    "关闭失败：请选择最近一次同用例失败之后新建、"
+                    "关闭失败：请选择登记缺陷及最近一次同用例失败之后新建、"
                     "且该用例已通过的复测批次。",
                     "error",
                 )
@@ -747,7 +761,13 @@ def create_app(test_config=None):
             try:
                 expected_status = int(expected_status_str)
             except ValueError:
-                flash("预期状态码必须是数字，如 200、404、500。", "error")
+                expected_status = None
+            # 限定有效状态码范围，同时避免超大整数写入 SQLite 溢出。
+            if expected_status is None or not 100 <= expected_status <= 599:
+                flash(
+                    "预期状态码必须是 100 到 599 之间的数字，如 200、404、500。",
+                    "error",
+                )
                 return redirect(url_for("api_test"))
         if not url.lower().startswith(("http://", "https://")):
             flash("接口地址必须以 http:// 或 https:// 开头。", "error")

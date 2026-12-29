@@ -88,7 +88,7 @@ def test_export_link_warns_old_data_but_keeps_unsaved_guard(client):
     assert re.search(
         r'<a[^>]*href="/projects/%s/export"[^>]*download' % project_id, page
     )
-    assert "导出的将是保存前的旧数据" in page
+    assert "导出的将是上次保存的内容" in page
 
 
 def test_history_list_shows_past_projects(client):
@@ -188,11 +188,31 @@ def test_report_notes_api_table_shows_only_latest_ten(app, client):
 
     body = client.get(f"/projects/{project_id}/report").get_data(as_text=True)
 
-    assert "仅显示最近 10 条记录" in body
+    assert "共 11 条，这里仅显示最近 10 条。接口测试页可查看最近 50 条。" in body
     # 汇总显示全部 11 次，明细表只渲染最近 10 行。
     assert "<b>11</b><span>总执行次数</span>" in body
     assert body.count("<td class=\"url-cell\">") == 10
     assert "example.com/api/0" not in body
+
+
+def test_report_omits_latest_ten_note_when_total_within_limit(app, client):
+    project_id = create_project(client)
+    with app.app_context():
+        db = get_db()
+        for index in range(3):
+            db.execute(
+                "INSERT INTO api_runs "
+                "(url, method, status_code, response_ms, passed, error) "
+                "VALUES (?, 'GET', 200, 10, 1, NULL)",
+                (f"https://example.com/api/{index}",),
+            )
+        db.commit()
+
+    body = client.get(f"/projects/{project_id}/report").get_data(as_text=True)
+
+    # 总数不超过 10 时不显示截断提示，避免误以为还有记录没列出。
+    assert "这里仅显示最近 10 条" not in body
+    assert body.count("<td class=\"url-cell\">") == 3
 
 
 def test_report_missing_project_redirects(client):
@@ -404,21 +424,55 @@ def test_run_api_non_2xx_without_expected_records_note(client, monkeypatch):
     assert 'class="notice success"' in body
 
 
-def test_run_api_expected_status_non_numeric_rejected(app, client):
+@pytest.mark.parametrize(
+    "bad",
+    # 非数字、越界值与超大整数（避免 SQLite 溢出）统一拒绝。
+    ["abc", "99", "600", "999", "-5", "9" * 30],
+)
+def test_run_api_expected_status_out_of_range_rejected(app, client, bad):
     response = client.post(
         "/api-test/run",
         data={
             "url": "https://example.com/api",
             "method": "GET",
-            "expected_status": "abc",
+            "expected_status": bad,
         },
     )
     assert response.status_code == 302
     assert "/api-test" in response.headers["Location"]
     body = client.get("/api-test").get_data(as_text=True)
-    assert "预期状态码必须是数字" in body
+    assert "预期状态码必须是 100 到 599 之间的数字" in body
     with app.app_context():
         count = get_db().execute(
             "SELECT COUNT(*) AS c FROM api_runs"
         ).fetchone()["c"]
     assert count == 0
+
+
+def test_save_cases_missing_project_redirects(app, client):
+    response = client.post(
+        "/projects/99999/cases",
+        data={
+            "case_id": ["1"],
+            "title": ["标题"],
+            "category": ["正常场景"],
+            "steps": ["步骤"],
+            "expected": ["结果"],
+        },
+    )
+    assert response.status_code == 302
+    body = client.get("/").get_data(as_text=True)
+    assert "项目不存在" in body
+    assert 'class="notice error"' in body
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM test_cases"
+        ).fetchone()["c"]
+    assert count == 0
+
+
+def test_export_missing_project_redirects(client):
+    response = client.get("/projects/99999/export")
+    assert response.status_code == 302
+    body = client.get("/").get_data(as_text=True)
+    assert "项目不存在" in body
