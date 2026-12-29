@@ -145,7 +145,7 @@ form.addEventListener('submit', function () {
         if (link.origin && link.origin !== window.location.origin) return;
         // 下载不离开页面，但导出的是保存前的旧数据；提示后保留脏标记。
         if (link.hasAttribute('download')) {
-            if (!window.confirm('用例有尚未保存的修改，导出的将是保存前的旧数据。确定导出？')) {
+            if (!window.confirm('用例有尚未保存的修改，导出的将是上次保存的内容。确定导出？')) {
                 event.preventDefault();
             }
             return;

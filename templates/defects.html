@@ -29,7 +29,7 @@
         <section class="panel">
             <div class="section-heading">
                 <span class="step">01</span>
-                <div><h2>缺陷汇总</h2><p>关闭必须提供最近一次同用例失败之后新批次的复测通过记录。</p></div>
+                <div><h2>缺陷汇总</h2><p>关闭必须提供登记缺陷及最近一次同用例失败之后新批次的复测通过记录。</p></div>
             </div>
             <div class="stat-row">
                 <div class="stat-card"><b>{{ defects|length }}</b><span>缺陷总数</span></div>
@@ -42,7 +42,7 @@
         <section class="panel">
             <div class="section-heading">
                 <span class="step">02</span>
-                <div><h2>跟踪处理</h2><p>待处理可标记已修复；已修复需选择最近一次失败后新建且同用例通过的复测批次关闭；已关闭不再重开。</p></div>
+                <div><h2>跟踪处理</h2><p>待处理可标记已修复；已修复缺陷在复测失败时会自动退回待处理，并前移复测基线；已关闭不再重开。</p></div>
             </div>
             {% if defects %}
             <div class="table-wrap">
