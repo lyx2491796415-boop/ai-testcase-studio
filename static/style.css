@@ -184,6 +184,17 @@ button, .secondary {
 .tag-error { color: #71410c; background: #fff0d5; }
 /* 复测下拉带创建时间，限宽避免把操作列撑出表格。 */
 .defect-actions select { max-width: 260px; width: 100%; box-sizing: border-box; }
+/* 导入触发：label 伪装成按钮承载文件选择，选中后回显文件名。 */
+.import-trigger { position: relative; cursor: pointer; }
+.import-trigger[data-filename]:not([data-filename=""])::after {
+    content: attr(data-filename);
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+    word-break: break-all;
+}
 .empty-tip { color: var(--muted); }
 .report-requirement {
     margin: 0;

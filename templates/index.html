@@ -96,6 +96,18 @@
                 </div>
             </form>
             {% if cases %}
+            <form class="import-form" method="post"
+                action="{{ url_for('import_cases', project_id=project['id']) }}"
+                enctype="multipart/form-data">
+                <div class="actions">
+                    <label class="secondary import-trigger">导入 CSV
+                        <input type="file" name="file" accept=".csv,text/csv"
+                            required hidden>
+                    </label>
+                    <button class="secondary" type="submit">整单替换导入</button>
+                </div>
+                <p class="empty-tip">格式与导出一致（UTF-8 编码的四列 CSV），导入将整单替换当前用例；任一行格式错误会整单拒绝并报行号。</p>
+            </form>
             <form class="create-run-form" method="post"
                 action="{{ url_for('create_test_run', project_id=project['id']) }}">
                 <button class="secondary" type="submit">创建执行批次</button>
@@ -166,6 +178,27 @@ form.addEventListener('submit', function () {
             } else {
                 dirty = false;
             }
+        });
+    }
+    // 导入是整单替换，未保存的页面修改会被覆盖，提交前必须先确认。
+    const importForm = document.querySelector('.import-form');
+    if (importForm) {
+        importForm.addEventListener('submit', function (event) {
+            if (!dirty) return;
+            if (!window.confirm('用例有尚未保存的修改，导入将整单替换并丢失这些修改。确定导入？')) {
+                event.preventDefault();
+            } else {
+                dirty = false;
+            }
+        });
+    }
+    const importInput = importForm ? importForm.querySelector('input[type="file"]') : null;
+    if (importInput) {
+        // 选中文件后在触发按钮上回显文件名，避免误以为没选上。
+        importInput.addEventListener('change', function () {
+            const trigger = importForm.querySelector('.import-trigger');
+            trigger.dataset.filename = importInput.files.length
+                ? importInput.files[0].name : '';
         });
     }
 })();
