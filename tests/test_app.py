@@ -80,6 +80,16 @@ def test_export_csv(client):
     assert len(rows) == 4
 
 
+def test_export_link_marks_download_to_keep_unsaved_guard(client):
+    project_id = create_project(client)
+    page = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    # 导出是下载不跳页，链接必须带 download 属性，前端据此跳过离开确认，
+    # 避免误清「未保存修改」的脏标记导致后续刷新不再提醒。
+    assert re.search(
+        r'<a[^>]*href="/projects/%s/export"[^>]*download' % project_id, page
+    )
+
+
 def test_history_list_shows_past_projects(client):
     project_id = create_project(client)
     page = client.get("/")
