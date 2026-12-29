@@ -405,3 +405,40 @@ def test_fixed_defect_not_reopened_by_blocked_or_not_run(app, client):
     assert get_defect(app, defect["id"])["status"] == "fixed"
     save_results(app, client, new_run_id, ["not_run", "passed", "passed"])
     assert get_defect(app, defect["id"])["status"] == "fixed"
+
+def test_reopen_advances_retest_baseline(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+
+    # 登记后先出现一次通过批次，随后新批次复测失败导致退回。
+    passed_run_id = create_run(client, project_id)
+    save_results(app, client, passed_run_id, ["passed", "passed", "passed"])
+    failed_run_id = create_run(client, project_id)
+    save_results(
+        app, client, failed_run_id,
+        ["failed", "passed", "passed"], {0: "复测仍失败"},
+    )
+    reopened = get_defect(app, defect["id"])
+    assert reopened["status"] == "open"
+    # 基线前移到失败批次：失败之前的通过批次不再能作为关闭证据。
+    assert reopened["retest_after_run_id"] == int(failed_run_id)
+
+    mark_fixed(client, reopened)
+    response = close_defect(client, reopened, passed_run_id)
+    assert "关闭失败" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+    # 重存同一失败批次不重复退回（基线已等于该批次）。
+    save_results(
+        app, client, failed_run_id,
+        ["failed", "passed", "passed"], {0: "重存仍失败"},
+    )
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+    # 只有失败之后新建且同用例通过的批次才能关闭。
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["passed", "passed", "passed"])
+    response = close_defect(client, reopened, new_run_id)
+    assert "缺陷已关闭" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "closed"

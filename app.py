@@ -478,17 +478,20 @@ def create_app(test_config=None):
             if failed_case_ids:
                 # 只有登记后新建批次的复测失败才退回；重存历史原批次不算复测。
                 # 已关闭缺陷不参与联动，保持关闭结论。
+                # 退回时把复测基线前移到本次失败批次：失败之前的通过批次
+                # 不能再作为关闭证据；重存同一失败批次也不会重复退回。
                 placeholders = ",".join("?" for _ in failed_case_ids)
                 cursor = db.execute(
                     f"""
                     UPDATE defects
                     SET status = 'open', retest_run_id = NULL, closed_at = NULL,
+                        retest_after_run_id = ?,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE project_id = ? AND status = 'fixed'
                         AND retest_after_run_id < ?
                         AND case_id IN ({placeholders})
                     """,
-                    (run["project_id"], run_id, *failed_case_ids),
+                    (run_id, run["project_id"], run_id, *failed_case_ids),
                 )
                 reopened_count = cursor.rowcount
         message = "执行结果已保存。"
