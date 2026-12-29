@@ -90,8 +90,9 @@
                 </div>
                 <div class="actions">
                     <button class="primary" type="submit">保存修改</button>
-                    <a class="secondary" href="{{ url_for('export_cases', project_id=project['id']) }}">导出 CSV</a>
+                    <a class="secondary" href="{{ url_for('export_cases', project_id=project['id']) }}" download>导出 CSV</a>
                     <a class="secondary" href="{{ url_for('report', project_id=project['id']) }}">查看测试报告</a>
+                    <a class="secondary" href="{{ url_for('list_defects', project_id=project['id']) }}">缺陷列表</a>
                 </div>
             </form>
             {% if cases %}
@@ -130,21 +131,35 @@ form.addEventListener('submit', function () {
     let dirty = false;
     caseForm.addEventListener('input', function () { dirty = true; });
     caseForm.addEventListener('submit', function () { dirty = false; });
+    // 刷新、后退、关闭标签页同样可能丢改动，与链接点击一起收口。
+    window.addEventListener('beforeunload', function (event) {
+        if (!dirty) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
     document.addEventListener('click', function (event) {
         if (!dirty) return;
         const link = event.target.closest('a[href]');
         if (!link) return;
         if (event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (link.origin && link.origin !== window.location.origin) return;
+        // 下载不会离开页面、不丢改动，无需提醒，也不能误清脏标记。
+        if (link.hasAttribute('download')) return;
         if (!window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
             event.preventDefault();
+        } else {
+            // 已确认离开，清除脏标记，避免跳转时再触发 beforeunload 二次弹窗。
+            dirty = false;
         }
     });
     const createRunForm = document.querySelector('.create-run-form');
     if (createRunForm) {
         createRunForm.addEventListener('submit', function (event) {
-            if (dirty && !window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
+            if (!dirty) return;
+            if (!window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
                 event.preventDefault();
+            } else {
+                dirty = false;
             }
         });
     }

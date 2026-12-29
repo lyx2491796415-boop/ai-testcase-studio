@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>缺陷列表 · 项目 #{{ project['id'] }} · 测例工坊</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="page-shell">
+        <header class="hero">
+            <span class="eyebrow">DEFECTS</span>
+            <h1>缺陷列表</h1>
+            <p>项目 #{{ project['id'] }} · {{ project['requirement'][:40] }}{{ '…' if project['requirement']|length > 40 }}</p>
+        </header>
+
+        <nav class="main-nav print-hidden">
+            <a href="{{ url_for('index', project_id=project['id']) }}">返回用例页</a>
+            <a href="{{ url_for('report', project_id=project['id']) }}">项目测试报告</a>
+        </nav>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+            <div class="notice {{ 'error' if category == 'error' else 'success' }}" role="alert">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">01</span>
+                <div><h2>缺陷汇总</h2><p>关闭必须提供登记之后新批次的复测通过记录。</p></div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-card"><b>{{ defects|length }}</b><span>缺陷总数</span></div>
+                <div class="stat-card stat-fail"><b>{{ counts['open'] }}</b><span>待处理</span></div>
+                <div class="stat-card stat-blocked"><b>{{ counts['fixed'] }}</b><span>已修复</span></div>
+                <div class="stat-card stat-pass"><b>{{ counts['closed'] }}</b><span>已关闭</span></div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="section-heading">
+                <span class="step">02</span>
+                <div><h2>跟踪处理</h2><p>待处理可标记已修复；已修复需选择复测批次关闭；已关闭不再重开。</p></div>
+            </div>
+            {% if defects %}
+            <div class="table-wrap">
+                <table class="run-table">
+                    <thead>
+                        <tr>
+                            <th>编号</th><th>缺陷标题</th><th>发现批次</th><th>状态</th>
+                            <th>登记时间（UTC）</th><th>复测批次</th><th class="print-hidden">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for defect in defects %}
+                        {% set tag_class = {
+                            'open': 'tag-fail', 'fixed': 'tag-blocked', 'closed': 'tag-pass'
+                        }[defect['status']] %}
+                        <tr>
+                            <td class="nowrap">#{{ defect['id'] }}</td>
+                            <td>{{ defect['title'] }}</td>
+                            <td class="nowrap">
+                                <a class="run-link" href="{{ url_for('view_test_run', run_id=defect['run_id']) }}">#{{ defect['run_id'] }}</a>
+                            </td>
+                            <td><span class="{{ tag_class }}">{{ status_labels[defect['status']] }}</span></td>
+                            <td class="nowrap">{{ defect['created_at'] }}</td>
+                            <td class="nowrap">
+                                {% if defect['retest_run_id'] %}
+                                <a class="run-link" href="{{ url_for('view_test_run', run_id=defect['retest_run_id']) }}">#{{ defect['retest_run_id'] }}</a>
+                                {% else %}—{% endif %}
+                            </td>
+                            <td class="print-hidden">
+                                <div class="defect-actions">
+                                    <a class="run-link" href="{{ url_for('edit_defect', defect_id=defect['id']) }}">编辑</a>
+                                    {% if defect['status'] == 'open' %}
+                                    <form method="post" action="{{ url_for('update_defect_status', defect_id=defect['id']) }}">
+                                        <input type="hidden" name="action" value="fixed">
+                                        <button class="secondary" type="submit">标记已修复</button>
+                                    </form>
+                                    {% elif defect['status'] == 'fixed' %}
+                                        {% set options = retest_options[defect['id']] %}
+                                        {% if options %}
+                                        <form method="post" action="{{ url_for('update_defect_status', defect_id=defect['id']) }}">
+                                            <input type="hidden" name="action" value="close">
+                                            <select name="retest_run_id" required>
+                                                {% for run in options %}
+                                                <option value="{{ run['id'] }}">复测批次 #{{ run['id'] }} · {{ run['created_at'] }}（UTC）</option>
+                                                {% endfor %}
+                                            </select>
+                                            <button class="primary" type="submit">复测通过并关闭</button>
+                                        </form>
+                                        {% else %}
+                                        <span class="empty-tip">暂无有效复测批次，请新建批次并将该用例判为通过。</span>
+                                        {% endif %}
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="empty-tip">还没有缺陷。在执行批次页把失败用例登记为缺陷后再来这里跟踪。</p>
+            {% endif %}
+        </section>
+
+        <footer>缺陷结论必须来自真实复测，不能仅凭修复说明关闭。</footer>
+    </main>
+</body>
+</html>

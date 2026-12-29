@@ -139,6 +139,14 @@ button, .secondary {
 .stat-card.stat-blocked b { color: #71410c; }
 .stat-card.stat-pending b { color: #475453; }
 .run-link { color: var(--accent-dark); font-weight: 700; }
+.defect-action { margin: 12px 0 0; font-size: 14px; }
+.defect-action a { color: var(--accent-dark); font-weight: 700; }
+.defect-field { display: block; margin-bottom: 14px; color: var(--muted); font-size: 13px; }
+.defect-field input, .defect-field textarea { margin-top: 6px; }
+.defect-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.defect-actions form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.defect-actions button { margin-top: 0; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.defect-actions select { width: auto; min-width: 180px; padding: 6px 8px; font-size: 13px; }
 .field-hint { display: block; margin: 6px 0 0; color: #71410c; font-size: 13px; }
 .field-hint[hidden] { display: none; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }

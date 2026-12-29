@@ -35,6 +35,11 @@ RUN_STATUS_LABELS = {
     "failed": "失败",
     "blocked": "阻塞",
 }
+DEFECT_STATUS_LABELS = {
+    "open": "待处理",
+    "fixed": "已修复",
+    "closed": "已关闭",
+}
 
 
 def build_run_summary(total, passed, failed, blocked, not_run):
@@ -106,6 +111,30 @@ def load_project_run_summaries(db, project_id):
         summary["run"] = run
         summaries.append(summary)
     return summaries
+
+
+def load_defect_ids_by_run_item(db, run_id):
+    rows = db.execute(
+        "SELECT id, run_item_id FROM defects WHERE run_id = ?", (run_id,)
+    ).fetchall()
+    return {row["run_item_id"]: row["id"] for row in rows}
+
+
+def list_retest_runs(db, defect):
+    """可作为关闭证据的批次：登记缺陷之后新建，且同用例已实测通过。"""
+    return db.execute(
+        """
+        SELECT test_runs.id, test_runs.created_at
+        FROM test_runs
+        JOIN test_run_items ON test_run_items.run_id = test_runs.id
+        WHERE test_runs.project_id = ?
+          AND test_runs.id > ?
+          AND test_run_items.case_id = ?
+          AND test_run_items.status = 'passed'
+        ORDER BY test_runs.id DESC
+        """,
+        (defect["project_id"], defect["retest_after_run_id"], defect["case_id"]),
+    ).fetchall()
 
 
 def create_app(test_config=None):
@@ -280,6 +309,14 @@ def create_app(test_config=None):
             "SELECT * FROM api_runs ORDER BY id DESC LIMIT 10"
         ).fetchall()
         run_summaries = load_project_run_summaries(db, project_id)
+        defect_counts = {status: 0 for status in DEFECT_STATUS_LABELS}
+        rows = db.execute(
+            "SELECT status, COUNT(*) AS count FROM defects "
+            "WHERE project_id = ? GROUP BY status",
+            (project_id,),
+        ).fetchall()
+        for row in rows:
+            defect_counts[row["status"]] = row["count"]
         return render_template(
             "report.html",
             project=project,
@@ -288,6 +325,8 @@ def create_app(test_config=None):
             api_stats=api_stats,
             api_runs=api_runs,
             run_summaries=run_summaries,
+            defect_counts=defect_counts,
+
         )
 
     @app.post("/projects/<int:project_id>/runs")
@@ -356,7 +395,13 @@ def create_app(test_config=None):
             items=items,
             status_labels=RUN_STATUS_LABELS,
             summary=summarize_run_items(items),
+            defect_by_item=load_defect_ids_by_run_item(db, run_id),
         )
+
+    @app.get("/runs/<int:run_id>/results")
+    def view_test_run_results(run_id):
+        # 400 回显后地址栏停留在 /results，直接回车应回到批次页而非英文 405。
+        return redirect(url_for("view_test_run", run_id=run_id))
 
     @app.post("/runs/<int:run_id>/results")
     def save_test_run_results(run_id):
@@ -378,6 +423,7 @@ def create_app(test_config=None):
         ).fetchall()
         drafts = []
         updates = []
+        failed_case_ids = []
         error_message = None
         for index, item in enumerate(items, 1):
             item_id = item["id"]
@@ -405,6 +451,8 @@ def create_app(test_config=None):
             if status == "not_run":
                 actual_result = ""
             updates.append((status, actual_result, blocked_reason, item_id, run_id))
+            if status == "failed":
+                failed_case_ids.append(item["case_id"])
         if error_message is not None:
             # 校验失败直接回显草稿，避免 302 重定向丢掉同轮其他未保存修改。
             return render_template(
@@ -414,6 +462,7 @@ def create_app(test_config=None):
                 status_labels=RUN_STATUS_LABELS,
                 summary=summarize_run_items(drafts),
                 error_message=error_message,
+                defect_by_item=load_defect_ids_by_run_item(db, run_id),
             ), 400
         with db:
             db.executemany(
@@ -425,8 +474,243 @@ def create_app(test_config=None):
                 """,
                 updates,
             )
-        flash("执行结果已保存。", "success")
+            reopened_count = 0
+            if failed_case_ids:
+                # 只有登记后新建批次的复测失败才退回；重存历史原批次不算复测。
+                # 已关闭缺陷不参与联动，保持关闭结论。
+                # 退回时把复测基线前移到本次失败批次：失败之前的通过批次
+                # 不能再作为关闭证据；重存同一失败批次也不会重复退回。
+                placeholders = ",".join("?" for _ in failed_case_ids)
+                cursor = db.execute(
+                    f"""
+                    UPDATE defects
+                    SET status = 'open', retest_run_id = NULL, closed_at = NULL,
+                        retest_after_run_id = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE project_id = ? AND status = 'fixed'
+                        AND retest_after_run_id < ?
+                        AND case_id IN ({placeholders})
+                    """,
+                    (run_id, run["project_id"], run_id, *failed_case_ids),
+                )
+                reopened_count = cursor.rowcount
+        message = "执行结果已保存。"
+        if reopened_count:
+            message += f" {reopened_count} 个已修复缺陷因复测失败退回待处理。"
+        flash(message, "success")
         return redirect(url_for("view_test_run", run_id=run_id))
+
+    @app.route("/run-items/<int:item_id>/defects/new", methods=("GET", "POST"))
+    def new_defect(item_id):
+        db = get_db()
+        item = db.execute(
+            """
+            SELECT test_run_items.*, test_runs.project_id
+            FROM test_run_items
+            JOIN test_runs ON test_runs.id = test_run_items.run_id
+            WHERE test_run_items.id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+        if item is None:
+            flash("执行条目不存在。", "error")
+            return redirect(url_for("index"))
+        if item["status"] != "failed":
+            # 阻塞多由环境引起，不属于产品缺陷；通过与未执行同样不能登记。
+            flash("只有判定失败的执行条目才能登记缺陷。", "error")
+            return redirect(url_for("view_test_run", run_id=item["run_id"]))
+        existing = db.execute(
+            "SELECT id FROM defects WHERE run_item_id = ?", (item_id,)
+        ).fetchone()
+        if existing:
+            flash("该执行条目已登记过缺陷，请在缺陷列表中继续处理。", "error")
+            return redirect(url_for("list_defects", project_id=item["project_id"]))
+        if request.method == "POST":
+            title = request.form.get("title", "").strip()
+            description = request.form.get("description", "").strip()
+            if not title:
+                return render_template(
+                    "defect_form.html",
+                    form_action=url_for("new_defect", item_id=item_id),
+                    page_title="登记缺陷",
+                    submit_label="保存缺陷",
+                    defect={"title": title, "description": description},
+                    item=item,
+                    project_id=item["project_id"],
+                    error_message="缺陷标题不能为空。",
+                ), 400
+            # 关闭证据必须来自登记之后新建的批次，旧通过批次不能绕过。
+            baseline = db.execute(
+                "SELECT COALESCE(MAX(id), 0) AS max_id FROM test_runs "
+                "WHERE project_id = ?",
+                (item["project_id"],),
+            ).fetchone()["max_id"]
+            try:
+                with db:
+                    db.execute(
+                        """
+                        INSERT INTO defects
+                            (project_id, run_id, run_item_id, case_id, title,
+                             description, retest_after_run_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            item["project_id"], item["run_id"], item_id,
+                            item["case_id"], title, description, baseline,
+                        ),
+                    )
+            except sqlite3.IntegrityError:
+                # 并发重复提交时由唯一约束兜底，不向用户暴露 500。
+                flash("该执行条目已登记过缺陷，请在缺陷列表中继续处理。", "error")
+                return redirect(
+                    url_for("list_defects", project_id=item["project_id"])
+                )
+            flash("缺陷已登记，修复后需在新批次复测通过才能关闭。", "success")
+            return redirect(url_for("list_defects", project_id=item["project_id"]))
+        return render_template(
+            "defect_form.html",
+            form_action=url_for("new_defect", item_id=item_id),
+            page_title="登记缺陷",
+            submit_label="保存缺陷",
+            defect={"title": item["title"], "description": item["actual_result"]},
+            item=item,
+            project_id=item["project_id"],
+        )
+
+    @app.route("/defects/<int:defect_id>/edit", methods=("GET", "POST"))
+    def edit_defect(defect_id):
+        db = get_db()
+        defect = db.execute(
+            "SELECT * FROM defects WHERE id = ?", (defect_id,)
+        ).fetchone()
+        if defect is None:
+            flash("缺陷不存在。", "error")
+            return redirect(url_for("index"))
+        item = db.execute(
+            "SELECT * FROM test_run_items WHERE id = ?", (defect["run_item_id"],)
+        ).fetchone()
+        if request.method == "POST":
+            title = request.form.get("title", "").strip()
+            description = request.form.get("description", "").strip()
+            if not title:
+                return render_template(
+                    "defect_form.html",
+                    form_action=url_for("edit_defect", defect_id=defect_id),
+                    page_title="编辑缺陷",
+                    submit_label="保存修改",
+                    defect={"title": title, "description": description},
+                    item=item,
+                    project_id=defect["project_id"],
+                    error_message="缺陷标题不能为空。",
+                ), 400
+            with db:
+                db.execute(
+                    "UPDATE defects SET title = ?, description = ?, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (title, description, defect_id),
+                )
+            flash("缺陷内容已保存。", "success")
+            return redirect(url_for("list_defects", project_id=defect["project_id"]))
+        return render_template(
+            "defect_form.html",
+            form_action=url_for("edit_defect", defect_id=defect_id),
+            page_title="编辑缺陷",
+            submit_label="保存修改",
+            defect=defect,
+            item=item,
+            project_id=defect["project_id"],
+        )
+
+    @app.get("/projects/<int:project_id>/defects")
+    def list_defects(project_id):
+        db = get_db()
+        project = db.execute(
+            "SELECT * FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            flash("项目不存在，请先生成测试用例。", "error")
+            return redirect(url_for("index"))
+        defects = db.execute(
+            "SELECT * FROM defects WHERE project_id = ? ORDER BY id DESC",
+            (project_id,),
+        ).fetchall()
+        counts = {status: 0 for status in DEFECT_STATUS_LABELS}
+        for defect in defects:
+            counts[defect["status"]] += 1
+        retest_options = {defect["id"]: [] for defect in defects}
+        # 一次联表取出所有已修复缺陷的候选复测批次，避免逐缺陷查库。
+        option_rows = db.execute(
+            """
+            SELECT defects.id AS defect_id,
+                test_runs.id AS run_id, test_runs.created_at
+            FROM defects
+            JOIN test_runs
+                ON test_runs.project_id = defects.project_id
+                AND test_runs.id > defects.retest_after_run_id
+            JOIN test_run_items
+                ON test_run_items.run_id = test_runs.id
+                AND test_run_items.case_id = defects.case_id
+                AND test_run_items.status = 'passed'
+            WHERE defects.project_id = ? AND defects.status = 'fixed'
+            ORDER BY test_runs.id DESC
+            """,
+            (project_id,),
+        ).fetchall()
+        for row in option_rows:
+            retest_options[row["defect_id"]].append(
+                {"id": row["run_id"], "created_at": row["created_at"]}
+            )
+        return render_template(
+            "defects.html",
+            project=project,
+            defects=defects,
+            status_labels=DEFECT_STATUS_LABELS,
+            counts=counts,
+            retest_options=retest_options,
+        )
+
+    @app.post("/defects/<int:defect_id>/status")
+    def update_defect_status(defect_id):
+        db = get_db()
+        defect = db.execute(
+            "SELECT * FROM defects WHERE id = ?", (defect_id,)
+        ).fetchone()
+        if defect is None:
+            flash("缺陷不存在。", "error")
+            return redirect(url_for("index"))
+        action = request.form.get("action")
+        if action == "fixed" and defect["status"] == "open":
+            with db:
+                db.execute(
+                    "UPDATE defects SET status = 'fixed', "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (defect_id,),
+                )
+            flash("缺陷已标记为已修复，请在新批次复测通过后关闭。", "success")
+        elif action == "close" and defect["status"] == "fixed":
+            retest_run_id = request.form.get("retest_run_id", type=int)
+            valid_ids = [row["id"] for row in list_retest_runs(db, defect)]
+            if retest_run_id not in valid_ids:
+                flash(
+                    "关闭失败：请选择登记缺陷之后新建、且同用例已通过的复测批次。",
+                    "error",
+                )
+            else:
+                with db:
+                    db.execute(
+                        """
+                        UPDATE defects
+                        SET status = 'closed', retest_run_id = ?,
+                            closed_at = CURRENT_TIMESTAMP,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ?
+                        """,
+                        (retest_run_id, defect_id),
+                    )
+                flash("缺陷已关闭。", "success")
+        else:
+            flash("当前状态不允许该操作。", "error")
+        return redirect(url_for("list_defects", project_id=defect["project_id"]))
 
     @app.get("/api-test")
     def api_test():
@@ -552,6 +836,27 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_test_runs_project_id
             ON test_runs (project_id);
+        CREATE TABLE IF NOT EXISTS defects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            run_id INTEGER NOT NULL,
+            run_item_id INTEGER NOT NULL UNIQUE,
+            case_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'fixed', 'closed')),
+            retest_after_run_id INTEGER NOT NULL DEFAULT 0,
+            retest_run_id INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            closed_at TIMESTAMP,
+            FOREIGN KEY (project_id) REFERENCES projects (id),
+            FOREIGN KEY (run_id) REFERENCES test_runs (id),
+            FOREIGN KEY (run_item_id) REFERENCES test_run_items (id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_defects_project_id
+            ON defects (project_id);
         CREATE TABLE IF NOT EXISTS api_runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             url TEXT NOT NULL,
