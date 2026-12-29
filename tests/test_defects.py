@@ -406,6 +406,36 @@ def test_fixed_defect_not_reopened_by_blocked_or_not_run(app, client):
     save_results(app, client, new_run_id, ["not_run", "passed", "passed"])
     assert get_defect(app, defect["id"])["status"] == "fixed"
 
+def test_open_defect_baseline_advances_on_new_failure(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+
+    # 待处理期间先出现通过批次，随后同用例再次失败，基线应随之前移。
+    passed_run_id = create_run(client, project_id)
+    save_results(app, client, passed_run_id, ["passed", "passed", "passed"])
+    failed_run_id = create_run(client, project_id)
+    save_results(
+        app, client, failed_run_id,
+        ["failed", "passed", "passed"], {0: "问题复现"},
+    )
+    defect = get_defect(app, defect["id"])
+    assert defect["status"] == "open"
+    assert defect["retest_after_run_id"] == int(failed_run_id)
+
+    # 标记已修复后，失败之前的通过批次不能作为关闭证据。
+    mark_fixed(client, defect)
+    response = close_defect(client, defect, passed_run_id)
+    assert "关闭失败" in response.get_data(as_text=True)
+    assert "最近一次同用例失败之后新建" in response.get_data(as_text=True)
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+    # 失败之后新建且同用例通过的批次可以关闭。
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["passed", "passed", "passed"])
+    response = close_defect(client, defect, new_run_id)
+    assert "缺陷已关闭" in response.get_data(as_text=True)
+
+
 def test_reopen_advances_retest_baseline(app, client):
     project_id = create_project(client)
     defect = create_defect(app, client, project_id)

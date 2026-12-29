@@ -121,7 +121,7 @@ def load_defect_ids_by_run_item(db, run_id):
 
 
 def list_retest_runs(db, defect):
-    """可作为关闭证据的批次：登记缺陷之后新建，且同用例已实测通过。"""
+    """可作为关闭证据的批次：最近一次同用例失败之后新建，且同用例已实测通过。"""
     return db.execute(
         """
         SELECT test_runs.id, test_runs.created_at
@@ -494,6 +494,19 @@ def create_app(test_config=None):
                     (run_id, run["project_id"], run_id, *failed_case_ids),
                 )
                 reopened_count = cursor.rowcount
+                # 待处理期间同用例再次失败同样前移基线：
+                # 失败之前的通过批次不能作为后续关闭证据。
+                db.execute(
+                    f"""
+                    UPDATE defects
+                    SET retest_after_run_id = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE project_id = ? AND status = 'open'
+                        AND retest_after_run_id < ?
+                        AND case_id IN ({placeholders})
+                    """,
+                    (run_id, run["project_id"], run_id, *failed_case_ids),
+                )
         message = "执行结果已保存。"
         if reopened_count:
             message += f" {reopened_count} 个已修复缺陷因复测失败退回待处理。"
@@ -692,7 +705,8 @@ def create_app(test_config=None):
             valid_ids = [row["id"] for row in list_retest_runs(db, defect)]
             if retest_run_id not in valid_ids:
                 flash(
-                    "关闭失败：请选择登记缺陷之后新建、且同用例已通过的复测批次。",
+                    "关闭失败：请选择最近一次同用例失败之后新建、"
+                    "且该用例已通过的复测批次。",
                     "error",
                 )
             else:
