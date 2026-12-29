@@ -152,6 +152,23 @@ def list_retest_runs(db, defect):
     ).fetchall()
 
 
+def filter_cases(cases, keyword, category):
+    """按关键词（标题/步骤/预期）与场景类型过滤用例。
+
+    keyword 与 category 为空即不过滤；返回新列表，不改入参。
+    """
+    result = []
+    for case in cases:
+        if category and case["category"] != category:
+            continue
+        if keyword:
+            haystack = f"{case['title']} {case['steps']} {case['expected']}"
+            if keyword not in haystack:
+                continue
+        result.append(case)
+    return result
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     app.config.from_mapping(
@@ -188,12 +205,19 @@ def create_app(test_config=None):
             project = db.execute(
                 "SELECT * FROM projects ORDER BY id DESC LIMIT 1"
             ).fetchone()
+        keyword = request.args.get("keyword", "").strip()
+        category = request.args.get("category", "").strip()
         cases = []
+        category_options = []
         if project:
-            cases = db.execute(
+            all_cases = db.execute(
                 "SELECT * FROM test_cases WHERE project_id = ? ORDER BY id",
                 (project["id"],),
             ).fetchall()
+            category_options = sorted(
+                {case["category"] for case in all_cases}
+            )
+            cases = filter_cases(all_cases, keyword, category)
         projects = db.execute(
             "SELECT id, requirement FROM projects ORDER BY id DESC"
         ).fetchall()
@@ -206,6 +230,9 @@ def create_app(test_config=None):
             cases=cases,
             projects=projects,
             run_summaries=run_summaries,
+            keyword=keyword,
+            category=category,
+            category_options=category_options,
         )
 
     @app.post("/generate")

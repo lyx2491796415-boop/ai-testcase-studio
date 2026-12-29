@@ -361,6 +361,90 @@ def test_index_page_shows_import_form(client):
     assert "整单替换导入" in page
 
 
+def filtered_project(client):
+    project_id = create_project(client)
+    rows = [
+        ("登录成功跳转首页", "正常场景", "输入有效账号密码", "进入首页"),
+        ("密码错误锁定", "异常场景", "连错5次", "账号锁定"),
+        ("超长密码截断", "边界场景", "输入200位密码", "截断到128位"),
+        ("空密码提交", "异常场景", "不输密码点提交", "提示必填"),
+    ]
+    import_csv(client, project_id, csv_bytes(rows))
+    return project_id
+
+
+def case_titles(body):
+    return re.findall(r'class="case-title" name="title" value="([^"]+)"', body)
+
+
+def test_filter_cases_by_keyword_in_title(app, client):
+    project_id = filtered_project(client)
+    body = client.get(
+        f"/?project_id={project_id}&keyword=锁定"
+    ).get_data(as_text=True)
+    assert case_titles(body) == ["密码错误锁定"]
+
+
+def test_filter_cases_by_keyword_in_steps(app, client):
+    project_id = filtered_project(client)
+    body = client.get(
+        f"/?project_id={project_id}&keyword=200位"
+    ).get_data(as_text=True)
+    assert case_titles(body) == ["超长密码截断"]
+
+
+def test_filter_cases_by_category(app, client):
+    project_id = filtered_project(client)
+    body = client.get(
+        f"/?project_id={project_id}&category=异常场景"
+    ).get_data(as_text=True)
+    assert case_titles(body) == ["密码错误锁定", "空密码提交"]
+
+
+def test_filter_cases_by_keyword_and_category(app, client):
+    project_id = filtered_project(client)
+    body = client.get(
+        f"/?project_id={project_id}&keyword=密码&category=异常场景"
+    ).get_data(as_text=True)
+    assert case_titles(body) == ["密码错误锁定", "空密码提交"]
+
+
+def test_filter_cases_no_match_shows_empty(app, client):
+    project_id = filtered_project(client)
+    body = client.get(
+        f"/?project_id={project_id}&keyword=不存在的用例"
+    ).get_data(as_text=True)
+    assert case_titles(body) == []
+    assert "没有符合筛选条件的用例。" in body
+
+
+def test_filter_cases_no_params_shows_all(app, client):
+    project_id = filtered_project(client)
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert case_titles(body) == [
+        "登录成功跳转首页", "密码错误锁定", "超长密码截断", "空密码提交",
+    ]
+
+
+def test_filter_page_structure_and_options(client):
+    project_id = filtered_project(client)
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert 'class="case-filter"' in body
+    assert 'name="keyword"' in body
+    assert 'name="category"' in body
+    assert "清除筛选" not in body  # 无筛选条件时不出清除入口
+    assert "正常场景" in body and "边界场景" in body and "异常场景" in body
+
+
+def test_filter_clear_link_appears_when_filtered(client):
+    project_id = filtered_project(client)
+    body = client.get(
+        f"/?project_id={project_id}&keyword=锁定"
+    ).get_data(as_text=True)
+    assert "清除筛选" in body
+    assert "已筛选" in body
+
+
 def test_report_notes_api_table_shows_only_latest_ten(app, client):
     project_id = create_project(client)
     with app.app_context():

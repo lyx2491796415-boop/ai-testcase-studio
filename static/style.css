@@ -184,6 +184,10 @@ button, .secondary {
 .tag-error { color: #71410c; background: #fff0d5; }
 /* 复测下拉带创建时间，限宽避免把操作列撑出表格。 */
 .defect-actions select { max-width: 260px; width: 100%; box-sizing: border-box; }
+/* 用例筛选条：关键词输入 + 场景下拉 + 按钮，与操作区对齐。 */
+.case-filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+.case-filter input[type="search"] { flex: 1 1 220px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.case-filter select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
 /* 导入触发：label 伪装成按钮承载文件选择，选中后回显文件名。 */
 .import-trigger { position: relative; cursor: pointer; }
 .import-trigger[data-filename]:not([data-filename=""])::after {

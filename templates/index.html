@@ -60,8 +60,23 @@
         <section class="panel cases-panel">
             <div class="section-heading">
                 <span class="step">02</span>
-                <div><h2>复核并修改用例</h2><p>项目 #{{ project['id'] }} · 共 {{ cases|length }} 条</p></div>
+                <div><h2>复核并修改用例</h2><p>项目 #{{ project['id'] }} · 共 {{ cases|length }} 条{% if keyword or category %}（已筛选）{% endif %}</p></div>
             </div>
+            <form class="case-filter" method="get" action="{{ url_for('index') }}">
+                <input type="hidden" name="project_id" value="{{ project['id'] }}">
+                <input type="search" name="keyword" value="{{ keyword }}"
+                    placeholder="搜索标题 / 步骤 / 预期…" aria-label="关键词搜索">
+                <select name="category" aria-label="场景类型筛选">
+                    <option value="">全部场景</option>
+                    {% for option in category_options %}
+                    <option value="{{ option }}" {% if option == category %}selected{% endif %}>{{ option }}</option>
+                    {% endfor %}
+                </select>
+                <button class="secondary" type="submit">筛选</button>
+                {% if keyword or category %}
+                <a class="secondary" href="{{ url_for('index', project_id=project['id']) }}">清除筛选</a>
+                {% endif %}
+            </form>
             <form action="{{ url_for('save_cases', project_id=project['id']) }}" method="post">
                 <datalist id="category-options">
                     <option>正常场景</option>
@@ -87,6 +102,12 @@
                         </div>
                     </article>
                     {% endfor %}
+                    {% if not cases %}
+                    <p class="empty-tip">
+                        {% if keyword or category %}没有符合筛选条件的用例。
+                        {% else %}这个项目还没有用例，先在上方生成或导入。{% endif %}
+                    </p>
+                    {% endif %}
                 </div>
                 <div class="actions">
                     <button class="primary" type="submit">保存修改</button>
