@@ -77,6 +77,23 @@
             </div>
             {% if run_summaries %}
             {% include "_run_summaries.html" %}
+            {% if run_summaries|length > 1 %}
+            <div class="trend-block" role="img"
+                 aria-label="历史批次通过率趋势，按批次时间正序排列">
+                <h3>通过率趋势（最早 → 最新）</h3>
+                {% for summary in run_summaries|reverse %}
+                {% set rate = summary['pass_rate'] %}
+                <div class="trend-row">
+                    <span class="trend-label">批次 #{{ summary['run']['id'] }}</span>
+                    <div class="trend-track">
+                        <div class="trend-bar {{ summary['release_category'] }}"
+                             style="width: {{ rate }}%"></div>
+                    </div>
+                    <span class="trend-value">{{ rate }}%</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
             {% else %}
             <p class="empty-tip">还没有执行批次，回到用例页创建批次并录入执行结果后再看。</p>
             {% endif %}

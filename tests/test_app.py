@@ -436,6 +436,47 @@ def test_filter_page_structure_and_options(client):
     assert "正常场景" in body and "边界场景" in body and "异常场景" in body
 
 
+def create_run_and_save(client, project_id, statuses):
+    """test_app.py 内联辅助：建批次并按 statuses 保存结果。"""
+    response = client.post(f"/projects/{project_id}/runs")
+    run_id = response.headers["Location"].rstrip("/").rsplit("/", 1)[-1]
+    page = client.get(f"/runs/{run_id}").get_data(as_text=True)
+    item_ids = re.findall(r'name="status-(\d+)"', page)
+    data = {}
+    for i, iid in enumerate(item_ids):
+        data[f"status-{iid}"] = statuses[i]
+        data[f"actual_result-{iid}"] = "实际结果" if statuses[i] == "failed" else ""
+        data[f"blocked_reason-{iid}"] = ""
+    client.post(f"/runs/{run_id}/results", data=data)
+    return run_id
+
+
+def test_report_trend_block_lists_runs_chronologically(app, client):
+    project_id = create_project(client)
+    # 两个批次：先全通过（100%），后 2/3 通过（66%），验证趋势按时间正序。
+    create_run_and_save(client, project_id, ["passed", "passed", "passed"])
+    create_run_and_save(client, project_id, ["failed", "passed", "passed"])
+    body = client.get(f"/projects/{project_id}/report").get_data(as_text=True)
+
+    assert "通过率趋势（最早 → 最新）" in body
+    # 两个批次都出现，且最早批次排在前面（reverse 后正序）。
+    first = body.index("批次 #1")
+    second = body.index("批次 #2")
+    assert first < second
+    assert 'style="width: 100%"' in body
+    assert 'style="width: 66%"' in body
+    assert "trend-bar success" in body
+    assert "trend-bar error" in body
+
+
+def test_report_trend_block_hidden_with_single_run(client):
+    project_id = create_project(client)
+    create_run_and_save(client, project_id, ["passed", "passed", "passed"])
+    body = client.get(f"/projects/{project_id}/report").get_data(as_text=True)
+    # 单批次无趋势可言，不渲染趋势区，避免误导。
+    assert "通过率趋势" not in body
+
+
 def test_filter_clear_link_appears_when_filtered(client):
     project_id = filtered_project(client)
     body = client.get(

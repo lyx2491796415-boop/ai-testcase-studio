@@ -184,6 +184,17 @@ button, .secondary {
 .tag-error { color: #71410c; background: #fff0d5; }
 /* 复测下拉带创建时间，限宽避免把操作列撑出表格。 */
 .defect-actions select { max-width: 260px; width: 100%; box-sizing: border-box; }
+/* 报告页通过率趋势：纯 CSS 条形图，零依赖，按时间正序看质量走势。 */
+.trend-block { margin-top: 18px; }
+.trend-block h3 { font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+.trend-row { display: grid; grid-template-columns: 76px 1fr 48px; gap: 10px; align-items: center; margin-bottom: 6px; }
+.trend-label { font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
+.trend-track { height: 14px; background: #e9ede6; border-radius: 7px; overflow: hidden; }
+.trend-bar { height: 100%; border-radius: 7px; min-width: 2px; }
+.trend-bar.success { background: #275e3d; }
+.trend-bar.error { background: #84271f; }
+.trend-bar.info { background: #1f4a63; }
+.trend-value { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 /* 用例筛选条：关键词输入 + 场景下拉 + 按钮，与操作区对齐。 */
 .case-filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
 .case-filter input[type="search"] { flex: 1 1 220px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
