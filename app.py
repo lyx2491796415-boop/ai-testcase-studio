@@ -114,10 +114,25 @@ def load_project_run_summaries(db, project_id):
 
 
 def load_defect_ids_by_run_item(db, run_id):
+    """本批次各条目已关联的未关闭缺陷。
+
+    除登记在本批次的缺陷外，同用例在其他批次的未关闭缺陷
+    （含复测失败退回的）也算已登记，避免重复开单。
+    """
     rows = db.execute(
-        "SELECT id, run_item_id FROM defects WHERE run_id = ?", (run_id,)
+        """
+        SELECT defects.id AS defect_id, test_run_items.id AS item_id
+        FROM test_run_items
+        JOIN test_runs ON test_runs.id = test_run_items.run_id
+        JOIN defects
+            ON defects.project_id = test_runs.project_id
+            AND defects.case_id = test_run_items.case_id
+            AND defects.status != 'closed'
+        WHERE test_run_items.run_id = ?
+        """,
+        (run_id,),
     ).fetchall()
-    return {row["run_item_id"]: row["id"] for row in rows}
+    return {row["item_id"]: row["defect_id"] for row in rows}
 
 
 def list_retest_runs(db, defect):
@@ -155,6 +170,11 @@ def create_app(test_config=None):
     @app.get("/favicon.ico")
     def favicon():
         return app.send_static_file("favicon.svg")
+
+    @app.errorhandler(404)
+    def not_found(error):
+        # 非法编号（如 /runs/abc）统一给中文提示，不暴露英文默认页。
+        return render_template("404.html"), 404
 
     @app.get("/")
     def index():
@@ -488,14 +508,24 @@ def create_app(test_config=None):
                 """,
                 updates,
             )
-            reopened_count = 0
+            reopened_defects = []
             if failed_case_ids:
                 # 只有登记后新建批次的复测失败才退回；重存历史原批次不算复测。
                 # 已关闭缺陷不参与联动，保持关闭结论。
                 # 退回时把复测基线前移到本次失败批次：失败之前的通过批次
                 # 不能再作为关闭证据；重存同一失败批次也不会重复退回。
                 placeholders = ",".join("?" for _ in failed_case_ids)
-                cursor = db.execute(
+                # 先查出将退回的缺陷，提示里点名，避免只见数量不知是谁。
+                reopened_defects = db.execute(
+                    f"""
+                    SELECT id, title FROM defects
+                    WHERE project_id = ? AND status = 'fixed'
+                        AND retest_after_run_id < ?
+                        AND case_id IN ({placeholders})
+                    """,
+                    (run["project_id"], run_id, *failed_case_ids),
+                ).fetchall()
+                db.execute(
                     f"""
                     UPDATE defects
                     SET status = 'open', retest_run_id = NULL, closed_at = NULL,
@@ -507,7 +537,6 @@ def create_app(test_config=None):
                     """,
                     (run_id, run["project_id"], run_id, *failed_case_ids),
                 )
-                reopened_count = cursor.rowcount
                 # 待处理期间同用例再次失败同样前移基线：
                 # 失败之前的通过批次不能作为后续关闭证据。
                 db.execute(
@@ -521,10 +550,14 @@ def create_app(test_config=None):
                     """,
                     (run_id, run["project_id"], run_id, *failed_case_ids),
                 )
-        message = "执行结果已保存。"
-        if reopened_count:
-            message += f" {reopened_count} 个已修复缺陷因复测失败退回待处理。"
-        flash(message, "success")
+        flash("执行结果已保存。", "success")
+        # 退回属于风险信号，单独用警告样式逐条点名，不接在绿色成功后面。
+        for reopened in reopened_defects:
+            flash(
+                f"缺陷 #{reopened['id']}「{reopened['title']}」"
+                "因本次复测失败退回待处理。",
+                "warning",
+            )
         return redirect(url_for("view_test_run", run_id=run_id))
 
     @app.route("/run-items/<int:item_id>/defects/new", methods=("GET", "POST"))
@@ -793,7 +826,7 @@ def create_app(test_config=None):
                     error = f"实际 {status_code}，不在 2xx 通过范围"
         except requests.RequestException as exc:
             request_failed = True
-            error = str(exc)[:200]
+            error = describe_request_error(exc)[:200]
         db = get_db()
         db.execute(
             """
@@ -811,6 +844,30 @@ def create_app(test_config=None):
         return redirect(url_for("api_test"))
 
     return app
+
+
+def describe_request_error(exc):
+    """把 requests 异常翻成可读懂的中文原因。
+
+    具体子类必须先于父类判断：ConnectTimeout 同时是
+    ConnectionError 与 Timeout 的子类。
+    """
+    errors = requests.exceptions
+    if isinstance(exc, errors.ConnectTimeout):
+        return "连接超时：目标地址在限定时间内没有响应"
+    if isinstance(exc, errors.ReadTimeout):
+        return "读取超时：服务器已连接但响应太慢"
+    if isinstance(exc, errors.SSLError):
+        return "SSL 证书校验失败：目标地址的证书不受信任"
+    if isinstance(exc, errors.ConnectionError):
+        return "连接失败：无法连接到目标地址，请检查地址与网络"
+    if isinstance(exc, errors.TooManyRedirects):
+        return "重定向次数过多：目标地址可能存在循环跳转"
+    if isinstance(exc, errors.InvalidURL):
+        return "地址无效：无法解析该接口地址"
+    if isinstance(exc, errors.Timeout):
+        return "请求超时：目标地址没有及时响应"
+    return f"请求异常：{exc}"
 
 
 def execute_api_request(url, method):

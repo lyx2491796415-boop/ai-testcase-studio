@@ -137,7 +137,50 @@ def test_run_api_connection_error(client, monkeypatch):
     body = client.get("/api-test").get_data(as_text=True)
     assert "接口测试执行失败。" in body
     assert 'class="notice error"' in body
-    assert "connection refused" in body
+    # 异常备注翻成中文，结果列与状态码不符的「失败」区分开。
+    assert "连接失败：无法连接到目标地址" in body
+    assert "connection refused" not in body
+    assert '<span class="tag-error">异常</span>' in body
+
+
+def test_describe_request_error_maps_common_exceptions():
+    import requests as requests_lib
+
+    from app import describe_request_error
+
+    cases = [
+        (requests_lib.exceptions.ConnectTimeout(), "连接超时"),
+        (requests_lib.exceptions.ReadTimeout(), "读取超时"),
+        (requests_lib.exceptions.SSLError(), "SSL 证书校验失败"),
+        (requests_lib.exceptions.ConnectionError(), "连接失败"),
+        (requests_lib.exceptions.TooManyRedirects(), "重定向次数过多"),
+        (requests_lib.exceptions.InvalidURL(), "地址无效"),
+        (requests_lib.exceptions.Timeout(), "请求超时"),
+    ]
+    for exc, keyword in cases:
+        assert describe_request_error(exc).startswith(keyword)
+
+
+def test_api_page_marks_utc_and_hides_form_in_print(app, client):
+    # 表头只在有执行记录时渲染，先造一条。
+    with app.app_context():
+        get_db().execute(
+            "INSERT INTO api_runs "
+            "(url, method, status_code, response_ms, passed, error) "
+            "VALUES ('https://example.com/api', 'GET', 200, 10, 1, NULL)"
+        )
+        get_db().commit()
+    body = client.get("/api-test").get_data(as_text=True)
+    assert "<th>时间（UTC）</th>" in body
+    assert '<nav class="main-nav print-hidden">' in body
+    assert 'class="api-form print-hidden"' in body
+
+
+def test_unknown_route_shows_chinese_404(client):
+    response = client.get("/runs/abc")
+    assert response.status_code == 404
+    body = response.get_data(as_text=True)
+    assert "页面不存在或地址有误" in body
 
 
 def test_invalid_api_url_rejected(client):

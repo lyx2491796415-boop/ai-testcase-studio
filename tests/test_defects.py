@@ -293,7 +293,43 @@ def test_resaving_original_run_does_not_reopen_fixed_defect(app, client):
     )
     assert get_defect(app, defect["id"])["status"] == "open"
     body = client.get(f"/runs/{new_run_id}").get_data(as_text=True)
-    assert "1 个已修复缺陷因复测失败退回待处理" in body
+    # 退回提示单独用警告样式并点名缺陷，不接在绿色成功消息后面。
+    assert 'class="notice warning"' in body
+    assert f"缺陷 #{defect['id']}「密码错误后未锁定」因本次复测失败退回待处理" in body
+    # 退回后同用例已有未关闭缺陷，新批次失败条目不再提供重复登记入口。
+    assert "已登记缺陷 #" in body
+    assert ">登记缺陷</a>" not in body
+
+
+def test_reopened_defect_blocks_duplicate_registration(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+
+    # 复测失败退回后，新批次同用例失败条目应识别为已登记。
+    retest_run_id = create_run(client, project_id)
+    save_results(
+        app, client, retest_run_id,
+        ["failed", "passed", "passed"], {0: "复测仍失败"},
+    )
+    body = client.get(f"/runs/{retest_run_id}").get_data(as_text=True)
+    assert f"已登记缺陷 #{defect['id']}" in body
+    assert "去缺陷列表处理" in body
+    assert ">登记缺陷</a>" not in body
+
+    # 已关闭缺陷不再占用映射，新批次失败可以重新登记。
+    fixed_run_id = create_run(client, project_id)
+    save_results(app, client, fixed_run_id, ["passed", "passed", "passed"])
+    mark_fixed(client, defect)
+    response = close_defect(client, defect, fixed_run_id)
+    assert "缺陷已关闭" in response.get_data(as_text=True)
+    third_run_id = create_run(client, project_id)
+    save_results(
+        app, client, third_run_id,
+        ["failed", "passed", "passed"], {0: "新的失败"},
+    )
+    body = client.get(f"/runs/{third_run_id}").get_data(as_text=True)
+    assert ">登记缺陷</a>" in body
 
 
 def test_close_rejects_passed_run_created_before_registration(app, client):
