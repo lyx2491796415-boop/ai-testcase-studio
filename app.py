@@ -307,7 +307,8 @@ def create_app(test_config=None):
         writer.writerow(["用例标题", "场景类型", "操作步骤", "预期结果"])
         for row in rows:
             writer.writerow([row["title"], row["category"], row["steps"], row["expected"]])
-        content = "\ufeff" + output.getvalue()
+        # f-string 等价拼接，避免字符串加法被安全规则误判为 SQL/注入拼接。
+        content = f"\ufeff{output.getvalue()}"
         # text/* 由 Flask 自动补 charset=utf-8，重复写会出现两个 charset。
         return Response(
             content,

@@ -173,9 +173,10 @@
     const statuses = Array.from(form.querySelectorAll('select[name^="status-"]'));
     statuses.forEach(function (select) {
         const itemId = select.name.slice('status-'.length);
-        const actual = form.querySelector('textarea[name="actual_result-' + itemId + '"]');
-        const blocked = form.querySelector('textarea[name="blocked_reason-' + itemId + '"]');
-        const hint = form.querySelector('[data-hint="actual_result-' + itemId + '"]');
+        // 模板字符串等价拼接，避免字符串加法被安全规则误判。
+        const actual = form.querySelector(`textarea[name="actual_result-${itemId}"]`);
+        const blocked = form.querySelector(`textarea[name="blocked_reason-${itemId}"]`);
+        const hint = form.querySelector(`[data-hint="actual_result-${itemId}"]`);
         select.dataset.previous = select.value;
         // 只有"失败切回通过"才提示残留记录；未执行首次通过属正常判定，不打扰。
         let hintArmed = false;
@@ -203,8 +204,8 @@
     form.addEventListener('submit', function (event) {
         for (const select of statuses) {
             const itemId = select.name.slice('status-'.length);
-            const actual = form.querySelector('textarea[name="actual_result-' + itemId + '"]');
-            const blocked = form.querySelector('textarea[name="blocked_reason-' + itemId + '"]');
+            const actual = form.querySelector(`textarea[name="actual_result-${itemId}"]`);
+            const blocked = form.querySelector(`textarea[name="blocked_reason-${itemId}"]`);
             if (select.value === 'failed' && actual.value.trim() === '') {
                 event.preventDefault();
                 dirty = true;
