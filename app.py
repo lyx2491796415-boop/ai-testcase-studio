@@ -319,6 +319,51 @@ def create_app(test_config=None):
             },
         )
 
+    @app.post("/projects/<int:project_id>/cases/import")
+    def import_cases(project_id):
+        db = get_db()
+        project = db.execute(
+            "SELECT id FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            flash("项目不存在，请先生成测试用例。", "error")
+            return redirect(url_for("index"))
+        upload = request.files.get("file")
+        if upload is None or not upload.filename:
+            flash("请先选择要导入的 CSV 文件。", "error")
+            return redirect(url_for("index", project_id=project_id))
+        cases, errors = parse_import_csv(upload.read())
+        if errors:
+            # 整单拒绝：任何一处问题都不落库，避免半成品数据。
+            for message in errors[:5]:
+                flash(message, "error")
+            if len(errors) > 5:
+                flash(f"共 {len(errors)} 处问题，以上仅列出前 5 处。", "error")
+            flash("导入已取消，原有用例未被修改。", "error")
+            return redirect(url_for("index", project_id=project_id))
+        old_count = db.execute(
+            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()["c"]
+        with db:
+            db.execute(
+                "DELETE FROM test_cases WHERE project_id = ?", (project_id,)
+            )
+            db.executemany(
+                "INSERT INTO test_cases "
+                "(project_id, title, category, steps, expected) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [
+                    (
+                        project_id, case["title"], case["category"],
+                        case["steps"], case["expected"],
+                    )
+                    for case in cases
+                ],
+            )
+        flash(f"已导入 {len(cases)} 条用例，替换原有 {old_count} 条。", "success")
+        return redirect(url_for("index", project_id=project_id))
+
     @app.get("/projects/<int:project_id>/report")
     def report(project_id):
         db = get_db()
@@ -860,6 +905,62 @@ def create_app(test_config=None):
         return redirect(url_for("api_test"))
 
     return app
+
+
+IMPORT_HEADER = ["用例标题", "场景类型", "操作步骤", "预期结果"]
+IMPORT_MAX_CASES = 20
+
+
+def parse_import_csv(raw_bytes):
+    """解析导入的用例 CSV，返回 (cases, errors)。
+
+    语义与导出对称：CSV 是用例集的完整表示，任何一行出错
+    都返回 errors 由调用方整单拒绝，不做部分导入。
+    """
+    try:
+        text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None, ["文件不是有效的 UTF-8 CSV，请用 UTF-8 编码保存后重试。"]
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows or [cell.strip() for cell in rows[0]] != IMPORT_HEADER:
+        return None, [
+            "表头必须是「用例标题,场景类型,操作步骤,预期结果」"
+            "（与导出格式一致）。"
+        ]
+    cases = []
+    errors = []
+    seen_titles = set()
+    for line_no, row in enumerate(rows[1:], start=2):
+        if not row or all(not cell.strip() for cell in row):
+            # 空行常见于手工编辑的尾部，跳过不算错误。
+            continue
+        if len(row) != len(IMPORT_HEADER):
+            errors.append(f"第 {line_no} 行应有 4 列，实际 {len(row)} 列。")
+            continue
+        title, category, steps, expected = (cell.strip() for cell in row)
+        if not title:
+            errors.append(f"第 {line_no} 行用例标题不能为空。")
+            continue
+        if not category or not steps or not expected:
+            errors.append(
+                f"第 {line_no} 行场景类型、操作步骤、预期结果均不能为空。"
+            )
+            continue
+        if title in seen_titles:
+            errors.append(f"第 {line_no} 行标题「{title}」与前面的行重复。")
+            continue
+        seen_titles.add(title)
+        cases.append(
+            {"title": title, "category": category,
+             "steps": steps, "expected": expected}
+        )
+    if not errors and not cases:
+        errors.append("文件中没有可导入的用例行。")
+    if not errors and len(cases) > IMPORT_MAX_CASES:
+        errors.append(
+            f"一次最多导入 {IMPORT_MAX_CASES} 条用例，当前 {len(cases)} 条。"
+        )
+    return (None if errors else cases), errors
 
 
 def describe_request_error(exc):

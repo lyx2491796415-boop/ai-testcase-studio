@@ -216,6 +216,151 @@ def test_report_page_shows_summary(app, client):
     assert body.count('onclick="window.print()"') == 2
 
 
+def import_csv(client, project_id, content, filename="cases.csv"):
+    return client.post(
+        f"/projects/{project_id}/cases/import",
+        data={"file": (io.BytesIO(content), filename)},
+        content_type="multipart/form-data",
+    )
+
+
+def csv_bytes(rows, header="用例标题,场景类型,操作步骤,预期结果", bom=False):
+    lines = [header] + [",".join(row) for row in rows]
+    text = "\n".join(lines) + "\n"
+    if bom:
+        return text.encode("utf-8-sig")
+    return text.encode("utf-8")
+
+
+VALID_ROW = ("登录成功跳转首页", "正常场景", "输入有效账号密码", "进入首页")
+
+
+def test_import_cases_replaces_existing(app, client):
+    project_id = create_project(client)
+    content = csv_bytes([VALID_ROW, ("密码错误锁定", "异常场景", "连错5次", "账号锁定")])
+    response = import_csv(client, project_id, content)
+
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "已导入 2 条用例，替换原有 3 条。" in body
+    assert "登录成功跳转首页" in body
+    with app.app_context():
+        rows = get_db().execute(
+            "SELECT title, category FROM test_cases WHERE project_id = ? "
+            "ORDER BY id",
+            (project_id,),
+        ).fetchall()
+    assert [row["title"] for row in rows] == ["登录成功跳转首页", "密码错误锁定"]
+    assert rows[1]["category"] == "异常场景"
+
+
+def test_import_accepts_utf8_bom(client):
+    project_id = create_project(client)
+    response = import_csv(client, project_id, csv_bytes([VALID_ROW], bom=True))
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "已导入 1 条用例" in body
+
+
+def test_import_rejects_bad_header(app, client):
+    project_id = create_project(client)
+    content = csv_bytes([VALID_ROW], header="title,category,steps,expected")
+    response = import_csv(client, project_id, content)
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "表头必须是" in body
+    assert "导入已取消，原有用例未被修改。" in body
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()["c"]
+    assert count == 3
+
+
+@pytest.mark.parametrize(
+    "rows,keyword",
+    [
+        ([("标题", "正常场景", "步骤")], "第 2 行应有 4 列，实际 3 列。"),
+        ([("", "正常场景", "步骤", "结果")], "第 2 行用例标题不能为空。"),
+        ([("标题", "", "步骤", "结果")], "第 2 行场景类型、操作步骤、预期结果均不能为空。"),
+        ([VALID_ROW, VALID_ROW], "第 3 行标题「登录成功跳转首页」与前面的行重复。"),
+    ],
+)
+def test_import_reports_row_errors(app, client, rows, keyword):
+    project_id = create_project(client)
+    response = import_csv(client, project_id, csv_bytes(rows))
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert keyword in body
+    # 原子性：任何一行出错，原有用例一条不动。
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()["c"]
+    assert count == 3
+
+
+def test_import_rejects_over_twenty_rows(client):
+    project_id = create_project(client)
+    rows = [(f"标题{i}", "正常场景", "步骤", "结果") for i in range(21)]
+    response = import_csv(client, project_id, csv_bytes(rows))
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "一次最多导入 20 条用例，当前 21 条。" in body
+
+
+def test_import_rejects_header_only_file(client):
+    project_id = create_project(client)
+    response = import_csv(client, project_id, csv_bytes([]))
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "文件中没有可导入的用例行。" in body
+
+
+def test_import_rejects_non_utf8_file(client):
+    project_id = create_project(client)
+    content = "用例标题,场景类型,操作步骤,预期结果\n标题,正常,步骤,结果\n".encode(
+        "gbk"
+    )
+    response = import_csv(client, project_id, content)
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "文件不是有效的 UTF-8 CSV" in body
+
+
+def test_import_without_file_rejected(client):
+    project_id = create_project(client)
+    response = client.post(
+        f"/projects/{project_id}/cases/import",
+        data={},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "请先选择要导入的 CSV 文件。" in body
+
+
+def test_import_missing_project_redirects(client):
+    response = client.post(
+        "/projects/99999/cases/import",
+        data={"file": (io.BytesIO(csv_bytes([VALID_ROW])), "cases.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+    body = client.get("/").get_data(as_text=True)
+    assert "项目不存在" in body
+
+
+def test_index_page_shows_import_form(client):
+    project_id = create_project(client)
+    page = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert 'class="import-form"' in page
+    assert 'accept=".csv,text/csv"' in page
+    assert "整单替换导入" in page
+
+
 def test_report_notes_api_table_shows_only_latest_ten(app, client):
     project_id = create_project(client)
     with app.app_context():
