@@ -124,7 +124,7 @@ form.addEventListener('submit', function () {
     button.textContent = 'AI 生成中，请稍等…';
 });
 
-// 用例有未保存修改时，导出、看报告或跳转其他页面都可能丢改动，统一先提醒确认。
+// 用例有未保存修改时，看报告或跳转其他页面会丢改动、导出只会拿到旧数据，统一先提醒确认。
 (function () {
     const caseForm = document.querySelector('.cases-panel form');
     if (!caseForm) return;
@@ -143,8 +143,13 @@ form.addEventListener('submit', function () {
         if (!link) return;
         if (event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (link.origin && link.origin !== window.location.origin) return;
-        // 下载不会离开页面、不丢改动，无需提醒，也不能误清脏标记。
-        if (link.hasAttribute('download')) return;
+        // 下载不离开页面，但导出的是保存前的旧数据；提示后保留脏标记。
+        if (link.hasAttribute('download')) {
+            if (!window.confirm('用例有尚未保存的修改，导出的将是保存前的旧数据。确定导出？')) {
+                event.preventDefault();
+            }
+            return;
+        }
         if (!window.confirm('用例有尚未保存的修改，继续将使用保存前的旧数据。确定继续？')) {
             event.preventDefault();
         } else {
