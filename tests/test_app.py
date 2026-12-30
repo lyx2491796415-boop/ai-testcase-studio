@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -324,6 +325,75 @@ def test_index_unsaved_guard_binds_save_form(client):
     html = client.get(f"/?project_id={project_id}").get_data(as_text=True)
     # 脏标记必须绑定保存表单（action 以 /cases 结尾），而非用例区首个筛选表单。
     assert 'form[action$="/cases"]' in html
+
+
+def test_save_cases_rejects_mismatched_field_counts(app, client):
+    project_id = create_project(client)
+    with app.app_context():
+        ids = [
+            str(row["id"]) for row in get_db().execute(
+                "SELECT id FROM test_cases WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        ]
+    response = client.post(
+        f"/projects/{project_id}/cases",
+        data={
+            "case_id": ids, "title": ["只有一个标题"],
+            "category": ["正常场景"], "steps": ["步骤"], "expected": ["预期"],
+        },
+    )
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "提交的用例数据不完整" in body
+    # 被拒绝的请求不能留下写锁：随后的正常保存仍然成功。
+    response = client.post(
+        f"/projects/{project_id}/cases",
+        data={
+            "case_id": ids, "title": ["标题"] * len(ids),
+            "category": ["正常场景"] * len(ids), "steps": ["步骤"] * len(ids),
+            "expected": ["预期"] * len(ids),
+        },
+    )
+    assert response.status_code == 302
+    assert "测试用例已保存" in client.get(f"/?project_id={project_id}").get_data(as_text=True)
+
+
+def test_request_closes_db_connection(app, client, monkeypatch):
+    created = []
+    real_connect = sqlite3.connect
+
+    def spy(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        created.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", spy)
+    client.get("/")
+    assert created
+    with pytest.raises(sqlite3.ProgrammingError):
+        created[-1].execute("SELECT 1")
+
+
+def test_immediate_transaction_blocks_concurrent_writer(app):
+    from app import immediate_transaction
+
+    with app.app_context():
+        db = get_db()
+        with immediate_transaction(db):
+            other = sqlite3.connect(app.config["DATABASE"], timeout=0.1)
+            try:
+                with pytest.raises(sqlite3.OperationalError):
+                    other.execute("BEGIN IMMEDIATE")
+            finally:
+                other.close()
+        # 事务结束后写锁释放，其他连接可以再次拿到。
+        other = sqlite3.connect(app.config["DATABASE"], timeout=0.1)
+        try:
+            other.execute("BEGIN IMMEDIATE")
+            other.execute("ROLLBACK")
+        finally:
+            other.close()
 
 
 def test_import_rejects_non_utf8_file(client):

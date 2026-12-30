@@ -189,6 +189,69 @@ def test_import_blocked_when_duplicate_title_holds_open_defect(app, client):
     assert count == 4
 
 
+def test_close_does_not_overwrite_when_status_changed(app, client, monkeypatch):
+    import app as app_module
+
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["passed", "passed", "passed"])
+    original = app_module.list_retest_runs
+
+    def close_then_list(db, current):
+        # 模拟并发请求在「校验通过」与「写入」之间先把缺陷关闭。
+        db.execute(
+            "UPDATE defects SET status = 'closed' WHERE id = ?", (current["id"],)
+        )
+        db.commit()
+        return original(db, current)
+
+    monkeypatch.setattr(app_module, "list_retest_runs", close_then_list)
+    response = close_defect(client, defect, new_run_id)
+    assert "当前状态不允许该操作" in response.get_data(as_text=True)
+    # 后到的关单请求不得覆盖先到者的关闭证据。
+    assert get_defect(app, defect["id"])["retest_run_id"] is None
+
+
+def test_second_open_defect_on_same_case_rejected_by_index(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    with app.app_context():
+        with pytest.raises(sqlite3.IntegrityError):
+            get_db().execute(
+                "INSERT INTO defects "
+                "(project_id, run_id, run_item_id, case_id, title) "
+                "VALUES (?, ?, ?, ?, '跨批次重复')",
+                (
+                    defect["project_id"], defect["run_id"],
+                    defect["run_item_id"] + 1000, defect["case_id"],
+                ),
+            )
+
+
+def test_register_same_case_in_new_run_is_blocked(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    new_run_id = create_run(client, project_id)
+    save_results(
+        app, client, new_run_id, ["failed", "passed", "passed"], {0: "再次失败"}
+    )
+    item = get_run_items(app, new_run_id)[0]
+    response = client.post(
+        f"/run-items/{item['id']}/defects/new",
+        data={"title": "再次登记", "description": "跨批次"},
+        follow_redirects=True,
+    )
+    assert "该用例已有未关闭缺陷" in response.get_data(as_text=True)
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM defects WHERE case_id = ?",
+            (defect["case_id"],),
+        ).fetchone()["c"]
+    assert count == 1
+
+
 def create_run(client, project_id):
     response = client.post(f"/projects/{project_id}/runs")
     return response.headers["Location"].rstrip("/").rsplit("/", 1)[-1]

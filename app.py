@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 import csv
 import http.client
 import io
@@ -184,6 +186,14 @@ def create_app(test_config=None):
     with app.app_context():
         init_db()
 
+    @app.teardown_appcontext
+    def close_db(error):
+        # 请求结束（含 500）必须关闭连接：遗留的连接会带着未回滚的写事务，
+        # 让之后所有写入都报 database is locked，只能重启进程。
+        db = g.pop("db", None)
+        if db is not None:
+            db.close()
+
     @app.get("/favicon.ico")
     def favicon():
         return app.send_static_file("favicon.svg")
@@ -293,23 +303,29 @@ def create_app(test_config=None):
         categories = request.form.getlist("category")
         steps = request.form.getlist("steps")
         expected_results = request.form.getlist("expected")
-        for index, case_id in enumerate(case_ids):
-            db.execute(
-                """
-                UPDATE test_cases
-                SET title = ?, category = ?, steps = ?, expected = ?
-                WHERE id = ? AND project_id = ?
-                """,
-                (
-                    titles[index].strip(),
-                    categories[index].strip(),
-                    steps[index].strip(),
-                    expected_results[index].strip(),
-                    case_id,
-                    project_id,
-                ),
-            )
-        db.commit()
+        field_lists = (titles, categories, steps, expected_results)
+        if any(len(values) != len(case_ids) for values in field_lists):
+            # 字段数与用例数不一致多来自篡改或过期页面：整单拒绝，而不是按下标
+            # 取值抛 500，把未回滚的写事务留在连接上。
+            flash("提交的用例数据不完整，请刷新页面后重试。", "error")
+            return redirect(url_for("index", project_id=project_id))
+        with db:
+            for index, case_id in enumerate(case_ids):
+                db.execute(
+                    """
+                    UPDATE test_cases
+                    SET title = ?, category = ?, steps = ?, expected = ?
+                    WHERE id = ? AND project_id = ?
+                    """,
+                    (
+                        titles[index].strip(),
+                        categories[index].strip(),
+                        steps[index].strip(),
+                        expected_results[index].strip(),
+                        case_id,
+                        project_id,
+                    ),
+                )
         flash("测试用例已保存。", "success")
         return redirect(url_for("index", project_id=project_id))
 
@@ -369,55 +385,60 @@ def create_app(test_config=None):
                 flash(f"共 {len(errors)} 处问题，以上仅列出前 5 处。", "error")
             flash("导入已取消，原有用例未被修改。", "error")
             return redirect(url_for("index", project_id=project_id))
-        old_rows = db.execute(
-            "SELECT id, title FROM test_cases WHERE project_id = ? ORDER BY id",
-            (project_id,),
-        ).fetchall()
-        # 按标题复用原用例 id，整单替换的同时保持 case_id 稳定：
-        # 缺陷与执行批次按 case_id 关联，若导入重建导致 id 变化，历史缺陷
-        # 将无法与之后批次的复测条目匹配，出现「缺陷关联断开」。
-        title_to_id = {}
-        for row in old_rows:
-            title_to_id.setdefault(row["title"], row["id"])
-        incoming_titles = {case["title"] for case in cases}
-        # 导入将被删除的旧用例：标题不在新集合中（改名/删除），
-        # 或是重复标题里多出来的行（只保留同标题第一条）。
-        to_delete = [
-            row["id"] for row in old_rows
-            if row["title"] not in incoming_titles
-            or title_to_id[row["title"]] != row["id"]
-        ]
-        # 被删除的用例若仍关联未关闭缺陷，删除会让缺陷再也无法复测关闭，
-        # 直接整单拒绝并点名，避免静默断开关联。
-        if to_delete:
-            placeholders = ",".join("?" for _ in to_delete)
-            blocked_rows = db.execute(
-                f"SELECT DISTINCT test_cases.title AS title "
-                f"FROM defects "
-                f"JOIN test_cases ON test_cases.id = defects.case_id "
-                f"WHERE defects.project_id = ? AND defects.status != 'closed' "
-                f"AND defects.case_id IN ({placeholders})",
-                (project_id, *to_delete),
-            ).fetchall()
-            if blocked_rows:
-                for row in blocked_rows[:5]:
-                    flash(
-                        f"用例「{row['title']}」仍关联未关闭缺陷，"
-                        "导入会导致该缺陷断开关联，已取消导入。",
-                        "error",
-                    )
-                if len(blocked_rows) > 5:
-                    flash(
-                        f"共 {len(blocked_rows)} 条用例存在未关闭缺陷，"
-                        "以上仅列出前 5 条。",
-                        "error",
-                    )
-                flash("导入已取消，原有用例未被修改。", "error")
-                return redirect(url_for("index", project_id=project_id))
         updated = 0
         inserted = 0
-        keep_ids = []
-        with db:
+        deleted = 0
+        # 拦截检查与写入必须在同一事务：先 BEGIN IMMEDIATE 拿到写锁再检查，
+        # 否则检查通过后、删除之前仍可能登记新缺陷，留下指向已删用例的孤儿缺陷。
+        with immediate_transaction(db):
+            old_rows = db.execute(
+                "SELECT id, title FROM test_cases WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+            # 按标题复用原用例 id，整单替换的同时保持 case_id 稳定：
+            # 缺陷与执行批次按 case_id 关联，若导入重建导致 id 变化，历史缺陷
+            # 将无法与之后批次的复测条目匹配，出现「缺陷关联断开」。
+            title_to_id = {}
+            for row in old_rows:
+                title_to_id.setdefault(row["title"], row["id"])
+            incoming_titles = {case["title"] for case in cases}
+            # 导入将被删除的旧用例：标题不在新集合中（改名/删除），
+            # 或是重复标题里多出来的行（只保留同标题第一条）。
+            to_delete = [
+                row["id"] for row in old_rows
+                if row["title"] not in incoming_titles
+                or title_to_id[row["title"]] != row["id"]
+            ]
+            # 被删除的用例若仍关联未关闭缺陷，删除会让缺陷再也无法复测关闭，
+            # 直接整单拒绝并点名，避免静默断开关联。按用例 id 去重计数，
+            # 重名用例不会被少算。
+            if to_delete:
+                placeholders = ",".join("?" for _ in to_delete)
+                blocked_rows = db.execute(
+                    f"SELECT DISTINCT test_cases.id AS case_id, "
+                    f"test_cases.title AS title "
+                    f"FROM defects "
+                    f"JOIN test_cases ON test_cases.id = defects.case_id "
+                    f"WHERE defects.project_id = ? AND defects.status != 'closed' "
+                    f"AND defects.case_id IN ({placeholders})",
+                    (project_id, *to_delete),
+                ).fetchall()
+                if blocked_rows:
+                    for row in blocked_rows[:5]:
+                        flash(
+                            f"用例「{row['title']}」仍关联未关闭缺陷，"
+                            "导入会导致该缺陷断开关联，已取消导入。",
+                            "error",
+                        )
+                    if len(blocked_rows) > 5:
+                        flash(
+                            f"共 {len(blocked_rows)} 条用例存在未关闭缺陷，"
+                            "以上仅列出前 5 条。",
+                            "error",
+                        )
+                    flash("导入已取消，原有用例未被修改。", "error")
+                    return redirect(url_for("index", project_id=project_id))
+            keep_ids = []
             for case in cases:
                 reused_id = title_to_id.get(case["title"])
                 if reused_id is not None:
@@ -447,12 +468,11 @@ def create_app(test_config=None):
             # 删除本次导入后不再保留的旧用例（含重复标题产生的冗余行）。
             # cases 非空保证 keep_ids 至少一条，无需空集合兜底分支。
             placeholders = ",".join("?" for _ in keep_ids)
-            db.execute(
+            deleted = db.execute(
                 f"DELETE FROM test_cases WHERE project_id = ? "
                 f"AND id NOT IN ({placeholders})",
                 (project_id, *keep_ids),
-            )
-        deleted = len(to_delete)
+            ).rowcount
         flash(
             f"导入完成：更新 {updated} 条、新增 {inserted} 条、删除 {deleted} 条。",
             "success",
@@ -724,28 +744,39 @@ def create_app(test_config=None):
                 "error",
             )
             return redirect(url_for("view_test_run", run_id=item["run_id"]))
-        existing = db.execute(
-            "SELECT id FROM defects WHERE run_item_id = ?", (item_id,)
-        ).fetchone()
-        if existing:
-            flash("该执行条目已登记过缺陷，请在缺陷列表中继续处理。", "error")
-            return redirect(url_for("list_defects", project_id=item["project_id"]))
-        # 页面入口已收口，服务端同样拦截：同用例存在未关闭缺陷时
-        # 不允许绕过页面直接登记，避免同一问题重复开单。
-        case_open_defect = db.execute(
-            """
-            SELECT id FROM defects
-            WHERE project_id = ? AND case_id = ? AND status != 'closed'
-            """,
-            (item["project_id"], item["case_id"]),
-        ).fetchone()
-        if case_open_defect:
-            flash(
-                f"该用例已有未关闭缺陷 #{case_open_defect['id']}，"
-                "请在缺陷列表中继续处理。",
-                "error",
-            )
-            return redirect(url_for("list_defects", project_id=item["project_id"]))
+        def conflict_response():
+            """登记冲突时的提示与跳转；无冲突返回 None。须在写事务内调用。"""
+            existing = db.execute(
+                "SELECT id FROM defects WHERE run_item_id = ?", (item_id,)
+            ).fetchone()
+            if existing:
+                flash("该执行条目已登记过缺陷，请在缺陷列表中继续处理。", "error")
+                return redirect(
+                    url_for("list_defects", project_id=item["project_id"])
+                )
+            # 页面入口已收口，服务端同样拦截：同用例存在未关闭缺陷时
+            # 不允许绕过页面直接登记，避免同一问题重复开单。
+            case_open_defect = db.execute(
+                """
+                SELECT id FROM defects
+                WHERE project_id = ? AND case_id = ? AND status != 'closed'
+                """,
+                (item["project_id"], item["case_id"]),
+            ).fetchone()
+            if case_open_defect:
+                flash(
+                    f"该用例已有未关闭缺陷 #{case_open_defect['id']}，"
+                    "请在缺陷列表中继续处理。",
+                    "error",
+                )
+                return redirect(
+                    url_for("list_defects", project_id=item["project_id"])
+                )
+            return None
+
+        conflict = conflict_response()
+        if conflict:
+            return conflict
         if request.method == "POST":
             title = request.form.get("title", "").strip()
             description = request.form.get("description", "").strip()
@@ -760,14 +791,20 @@ def create_app(test_config=None):
                     project_id=item["project_id"],
                     error_message="缺陷标题不能为空。",
                 ), 400
-            # 关闭证据必须来自登记之后新建的批次，旧通过批次不能绕过。
-            baseline = db.execute(
-                "SELECT COALESCE(MAX(id), 0) AS max_id FROM test_runs "
-                "WHERE project_id = ?",
-                (item["project_id"],),
-            ).fetchone()["max_id"]
+            # 检查与写入放进同一写事务：并发登记时后到者会排队，重新检查后
+            # 能看见先到者已插入的记录，而不是双双通过检查再各自开单。
+            # idx_defects_case_open 部分唯一索引在事务之外再兜底一次。
             try:
-                with db:
+                with immediate_transaction(db):
+                    conflict = conflict_response()
+                    if conflict:
+                        return conflict
+                    # 关闭证据必须来自登记之后新建的批次，旧通过批次不能绕过。
+                    baseline = db.execute(
+                        "SELECT COALESCE(MAX(id), 0) AS max_id FROM test_runs "
+                        "WHERE project_id = ?",
+                        (item["project_id"],),
+                    ).fetchone()["max_id"]
                     db.execute(
                         """
                         INSERT INTO defects
@@ -782,7 +819,7 @@ def create_app(test_config=None):
                     )
             except sqlite3.IntegrityError:
                 # 并发重复提交时由唯一约束兜底，不向用户暴露 500。
-                flash("该执行条目已登记过缺陷，请在缺陷列表中继续处理。", "error")
+                flash("该用例已有未关闭缺陷，请在缺陷列表中继续处理。", "error")
                 return redirect(
                     url_for("list_defects", project_id=item["project_id"])
                 )
@@ -901,13 +938,18 @@ def create_app(test_config=None):
             return redirect(url_for("index"))
         action = request.form.get("action")
         if action == "fixed" and defect["status"] == "open":
+            # 条件更新：仅当仍为 open 才改写，并发重复提交只有一次生效。
             with db:
-                db.execute(
+                changed = db.execute(
                     "UPDATE defects SET status = 'fixed', "
-                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    "updated_at = CURRENT_TIMESTAMP "
+                    "WHERE id = ? AND status = 'open'",
                     (defect_id,),
-                )
-            flash("缺陷已标记为已修复，请在新批次复测通过后关闭。", "success")
+                ).rowcount
+            if changed:
+                flash("缺陷已标记为已修复，请在新批次复测通过后关闭。", "success")
+            else:
+                flash("当前状态不允许该操作。", "error")
         elif action == "close" and defect["status"] == "fixed":
             retest_run_id = request.form.get("retest_run_id", type=int)
             valid_ids = [row["id"] for row in list_retest_runs(db, defect)]
@@ -918,18 +960,22 @@ def create_app(test_config=None):
                     "error",
                 )
             else:
+                # 条件更新：状态已被并发请求改走时不覆盖其关闭证据。
                 with db:
-                    db.execute(
+                    changed = db.execute(
                         """
                         UPDATE defects
                         SET status = 'closed', retest_run_id = ?,
                             closed_at = CURRENT_TIMESTAMP,
                             updated_at = CURRENT_TIMESTAMP
-                        WHERE id = ?
+                        WHERE id = ? AND status = 'fixed'
                         """,
                         (retest_run_id, defect_id),
-                    )
-                flash("缺陷已关闭。", "success")
+                    ).rowcount
+                if changed:
+                    flash("缺陷已关闭。", "success")
+                else:
+                    flash("当前状态不允许该操作。", "error")
         else:
             flash("当前状态不允许该操作。", "error")
         return redirect(url_for("list_defects", project_id=defect["project_id"]))
@@ -1094,6 +1140,31 @@ def execute_api_request(url, method):
     return response.status_code, elapsed_ms
 
 
+@contextmanager
+def immediate_transaction(db):
+    """先 BEGIN IMMEDIATE 拿到写锁，再做「检查 + 写入」，关闭竞态窗口。
+
+    sqlite3 默认在首条 DML 才隐式开启 DEFERRED 事务，此前的 SELECT 检查
+    并不在事务内；两个请求可能同时通过检查、再各自写入。这里切到手动事务，
+    进入即加 RESERVED 锁，让并发的同类请求排队，检查与写入因此原子。
+    """
+    original = db.isolation_level
+    db.isolation_level = None
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            yield db
+        except BaseException:
+            try:
+                db.execute("ROLLBACK")
+            except sqlite3.OperationalError:
+                pass
+            raise
+        db.execute("COMMIT")
+    finally:
+        db.isolation_level = original
+
+
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(current_app.config["DATABASE"])
@@ -1180,6 +1251,17 @@ def init_db():
     try:
         db.execute("ALTER TABLE api_runs ADD COLUMN expected_status INTEGER")
     except sqlite3.OperationalError:
+        pass
+    try:
+        # 同一用例最多一条未关闭缺陷：并发登记时在事务之外再兜底一次。
+        # 已关闭的缺陷不占用名额，关闭后允许为同用例登记新的问题。
+        db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_defects_case_open "
+            "ON defects (project_id, case_id) WHERE status != 'closed'"
+        )
+    except sqlite3.OperationalError:
+        # 历史数据已存在同用例多条未关闭缺陷时无法建索引，
+        # 此时仅由写事务串行化保护，不阻断启动。
         pass
     db.commit()
 
