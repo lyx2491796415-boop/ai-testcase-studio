@@ -111,7 +111,7 @@
                 </div>
                 <div class="actions">
                     <button class="primary" type="submit">保存修改</button>
-                    <a class="secondary" href="{{ url_for('export_cases', project_id=project['id']) }}" download>导出 CSV</a>
+                    <a class="secondary" href="{{ url_for('export_cases', project_id=project['id']) }}" download>导出 CSV（全部用例）</a>
                     <a class="secondary" href="{{ url_for('report', project_id=project['id']) }}">查看测试报告</a>
                     <a class="secondary" href="{{ url_for('list_defects', project_id=project['id']) }}">缺陷列表</a>
                 </div>
@@ -132,7 +132,7 @@
             <form class="create-run-form" method="post"
                 action="{{ url_for('create_test_run', project_id=project['id']) }}">
                 <button class="secondary" type="submit">创建执行批次</button>
-                <p class="empty-tip">保存当前已保存用例的快照，历史批次不会被后续修改覆盖。</p>
+                <p class="empty-tip">保存当前已保存用例的快照，历史批次不会被后续修改覆盖。创建批次包含全部用例，与当前筛选无关。</p>
             </form>
             {% endif %}
         </section>
@@ -159,7 +159,7 @@ form.addEventListener('submit', function () {
 
 // 用例有未保存修改时，看报告或跳转其他页面会丢改动、导出只会拿到旧数据，统一先提醒确认。
 (function () {
-    const caseForm = document.querySelector('.cases-panel form');
+    const caseForm = document.querySelector('.cases-panel form[action$="/cases"]');
     if (!caseForm) return;
     let dirty = false;
     caseForm.addEventListener('input', function () { dirty = true; });

@@ -123,7 +123,7 @@ def test_only_failed_items_can_register_defect(app, client, status):
         response = method(
             f"/run-items/{item['id']}/defects/new", follow_redirects=True
         )
-        assert "只有判定失败的执行条目才能登记缺陷" in response.get_data(as_text=True)
+        assert "请先保存执行结果，再登记缺陷" in response.get_data(as_text=True)
     with app.app_context():
         count = get_db().execute("SELECT COUNT(*) AS c FROM defects").fetchone()["c"]
     assert count == 0
@@ -555,7 +555,7 @@ def test_open_defect_baseline_advances_on_new_failure(app, client):
     mark_fixed(client, defect)
     response = close_defect(client, defect, passed_run_id)
     assert "关闭失败" in response.get_data(as_text=True)
-    assert "最近一次同用例失败之后新建" in response.get_data(as_text=True)
+    assert "所选批次无效" in response.get_data(as_text=True)
     assert get_defect(app, defect["id"])["status"] == "fixed"
 
     # 失败之后新建且同用例通过的批次可以关闭。

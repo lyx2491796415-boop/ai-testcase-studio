@@ -187,7 +187,7 @@ button, .secondary {
 /* 报告页通过率趋势：纯 CSS 条形图，零依赖，按时间正序看质量走势。 */
 .trend-block { margin-top: 18px; }
 .trend-block h3 { font-size: 14px; color: var(--muted); margin-bottom: 10px; }
-.trend-row { display: grid; grid-template-columns: 76px 1fr 48px; gap: 10px; align-items: center; margin-bottom: 6px; }
+.trend-row { display: grid; grid-template-columns: 96px 1fr 48px; gap: 10px; align-items: center; margin-bottom: 6px; }
 .trend-label { font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
 .trend-track { height: 14px; background: #e9ede6; border-radius: 7px; overflow: hidden; }
 .trend-bar { height: 100%; border-radius: 7px; min-width: 2px; }
@@ -274,4 +274,8 @@ footer { padding: 20px 0; color: var(--muted); text-align: center; font-size: 13
     .page-shell { padding-top: 30px; }
     .panel { padding: 18px; }
     .case-fields { grid-template-columns: 1fr; }
+}/* 中等宽度下让接口表单换行，避免地址输入被挤到最小宽度。 */
+@media (max-width: 820px) {
+    .api-form { flex-wrap: wrap; }
+    .url-field { flex: 1 1 100%; }
 }

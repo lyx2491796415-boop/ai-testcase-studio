@@ -369,26 +369,55 @@ def create_app(test_config=None):
                 flash(f"共 {len(errors)} 处问题，以上仅列出前 5 处。", "error")
             flash("导入已取消，原有用例未被修改。", "error")
             return redirect(url_for("index", project_id=project_id))
-        old_count = db.execute(
-            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+        old_rows = db.execute(
+            "SELECT id, title FROM test_cases WHERE project_id = ? ORDER BY id",
             (project_id,),
-        ).fetchone()["c"]
+        ).fetchall()
+        old_count = len(old_rows)
+        # 按标题复用原用例 id，整单替换的同时保持 case_id 稳定：
+        # 缺陷与执行批次按 case_id 关联，若导入重建导致 id 变化，历史缺陷
+        # 将无法与之后批次的复测条目匹配，出现「缺陷关联断开」。
+        title_to_id = {}
+        for row in old_rows:
+            title_to_id.setdefault(row["title"], row["id"])
+        keep_ids = []
         with db:
-            db.execute(
-                "DELETE FROM test_cases WHERE project_id = ?", (project_id,)
-            )
-            db.executemany(
-                "INSERT INTO test_cases "
-                "(project_id, title, category, steps, expected) "
-                "VALUES (?, ?, ?, ?, ?)",
-                [
-                    (
-                        project_id, case["title"], case["category"],
-                        case["steps"], case["expected"],
+            for case in cases:
+                reused_id = title_to_id.get(case["title"])
+                if reused_id is not None:
+                    db.execute(
+                        "UPDATE test_cases "
+                        "SET category = ?, steps = ?, expected = ? "
+                        "WHERE id = ? AND project_id = ?",
+                        (
+                            case["category"], case["steps"], case["expected"],
+                            reused_id, project_id,
+                        ),
                     )
-                    for case in cases
-                ],
-            )
+                    keep_ids.append(reused_id)
+                else:
+                    cursor = db.execute(
+                        "INSERT INTO test_cases "
+                        "(project_id, title, category, steps, expected) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (
+                            project_id, case["title"], case["category"],
+                            case["steps"], case["expected"],
+                        ),
+                    )
+                    keep_ids.append(cursor.lastrowid)
+            # 删除本次导入后不再保留的旧用例（含重复标题产生的冗余行）。
+            if keep_ids:
+                placeholders = ",".join("?" for _ in keep_ids)
+                db.execute(
+                    f"DELETE FROM test_cases WHERE project_id = ? "
+                    f"AND id NOT IN ({placeholders})",
+                    (project_id, *keep_ids),
+                )
+            else:
+                db.execute(
+                    "DELETE FROM test_cases WHERE project_id = ?", (project_id,)
+                )
         flash(f"已导入 {len(cases)} 条用例，替换原有 {old_count} 条。", "success")
         return redirect(url_for("index", project_id=project_id))
 
@@ -650,7 +679,12 @@ def create_app(test_config=None):
             return redirect(url_for("index"))
         if item["status"] != "failed":
             # 阻塞多由环境引起，不属于产品缺陷；通过与未执行同样不能登记。
-            flash("只有判定失败的执行条目才能登记缺陷。", "error")
+            # 回显草稿时条目可能显示为失败但尚未保存，这里提示先保存结果。
+            flash(
+                "只有已保存为失败的执行条目才能登记缺陷。"
+                "请先保存执行结果，再登记缺陷。",
+                "error",
+            )
             return redirect(url_for("view_test_run", run_id=item["run_id"]))
         existing = db.execute(
             "SELECT id FROM defects WHERE run_item_id = ?", (item_id,)
@@ -841,8 +875,8 @@ def create_app(test_config=None):
             valid_ids = [row["id"] for row in list_retest_runs(db, defect)]
             if retest_run_id not in valid_ids:
                 flash(
-                    "关闭失败：请选择登记缺陷及最近一次同用例失败之后新建、"
-                    "且该用例已通过的复测批次。",
+                    "关闭失败：所选批次无效。请新建一个批次，将该用例复测为"
+                    "通过后再关闭。该批次须晚于缺陷登记和该用例最近一次失败。",
                     "error",
                 )
             else:
