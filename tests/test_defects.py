@@ -1,9 +1,10 @@
 import io
 import sqlite3
+from contextlib import contextmanager
 
 import pytest
 
-from app import create_app, get_db
+from app import create_app, get_db, init_db
 
 
 @pytest.fixture()
@@ -826,3 +827,95 @@ def test_reopen_advances_retest_baseline(app, client):
     response = close_defect(client, reopened, new_run_id)
     assert "缺陷已关闭" in response.get_data(as_text=True)
     assert get_defect(app, defect["id"])["status"] == "closed"
+
+def test_register_defect_blocked_after_case_deleted(app, client):
+    project_id = create_project(client)
+    run_id = create_run(client, project_id)
+    save_results(app, client, run_id, ["failed", "passed", "passed"], {0: "失败"})
+    item = get_run_items(app, run_id)[0]
+    # 该用例当时没有缺陷，导入删掉它会放行。
+    import_csv(
+        client, project_id,
+        [(title, "正常场景", "步骤", "预期") for title in MOCK_TITLES[1:]],
+    )
+    body = client.get(f"/runs/{run_id}").get_data(as_text=True)
+    assert "该用例已被删除，无法登记缺陷。" in body
+    assert "登记缺陷</a>" not in body
+    response = client.post(
+        f"/run-items/{item['id']}/defects/new",
+        data={"title": "孤儿", "description": "快照仍在"},
+        follow_redirects=True,
+    )
+    assert "该用例已被删除" in response.get_data(as_text=True)
+    with app.app_context():
+        count = get_db().execute("SELECT COUNT(*) AS c FROM defects").fetchone()["c"]
+    assert count == 0
+
+
+def test_register_defect_blocked_when_case_deleted_before_write(app, client, monkeypatch):
+    import app as app_module
+
+    project_id = create_project(client)
+    run_id = create_run(client, project_id)
+    save_results(app, client, run_id, ["failed", "passed", "passed"], {0: "失败"})
+    item = get_run_items(app, run_id)[0]
+    real_transaction = app_module.immediate_transaction
+
+    @contextmanager
+    def import_committed_first(db):
+        # 登记请求拿到写锁时，导入已经把该用例删除并提交。
+        with real_transaction(db) as tx:
+            db.execute("DELETE FROM test_cases WHERE id = ?", (item["case_id"],))
+            yield tx
+
+    monkeypatch.setattr(app_module, "immediate_transaction", import_committed_first)
+    response = client.post(
+        f"/run-items/{item['id']}/defects/new",
+        data={"title": "孤儿", "description": "并发交错"},
+        follow_redirects=True,
+    )
+    assert "该用例已被删除" in response.get_data(as_text=True)
+    with app.app_context():
+        count = get_db().execute("SELECT COUNT(*) AS c FROM defects").fetchone()["c"]
+    assert count == 0
+
+
+def test_init_db_tolerates_duplicate_open_defects(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    with app.app_context():
+        db = get_db()
+        db.execute("DROP INDEX IF EXISTS idx_defects_case_open")
+        # 老库里竞态遗留：同一用例两条未关闭缺陷。
+        db.execute(
+            "INSERT INTO defects "
+            "(project_id, run_id, run_item_id, case_id, title) "
+            "VALUES (?, ?, ?, ?, '旧库重复')",
+            (
+                defect["project_id"], defect["run_id"],
+                defect["run_item_id"] + 1000, defect["case_id"],
+            ),
+        )
+        db.commit()
+        init_db()
+        index = db.execute(
+            "SELECT name FROM sqlite_master "
+            "WHERE type = 'index' AND name = 'idx_defects_case_open'"
+        ).fetchone()
+    assert index is None
+
+
+def test_immediate_transaction_rolls_back_on_error(app):
+    from app import immediate_transaction
+
+    with app.app_context():
+        db = get_db()
+        before = db.execute("SELECT COUNT(*) AS c FROM projects").fetchone()["c"]
+        original_level = db.isolation_level
+        with pytest.raises(RuntimeError):
+            with immediate_transaction(db):
+                db.execute("INSERT INTO projects (requirement) VALUES ('不应落库')")
+                raise RuntimeError("模拟写入失败")
+        after = db.execute("SELECT COUNT(*) AS c FROM projects").fetchone()["c"]
+        assert after == before
+        assert db.isolation_level == original_level

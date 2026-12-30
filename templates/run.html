@@ -116,7 +116,9 @@
                         </div>
                         {% if item['status'] == 'failed' %}
                         <p class="defect-action">
-                            {% if defect_by_item.get(item['id']) %}
+                            {% if item['case_id'] not in existing_case_ids %}
+                            该用例已被删除，无法登记缺陷。
+                            {% elif defect_by_item.get(item['id']) %}
                             已登记缺陷 #{{ defect_by_item[item['id']] }}，
                             <a href="{{ url_for('list_defects', project_id=run['project_id']) }}">去缺陷列表处理</a>。
                             {% else %}

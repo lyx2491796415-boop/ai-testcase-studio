@@ -396,6 +396,24 @@ def test_immediate_transaction_blocks_concurrent_writer(app):
             other.close()
 
 
+def test_writes_work_after_a_500(app, client):
+    @app.route("/boom")
+    def boom():
+        db = get_db()
+        db.execute("INSERT INTO projects (requirement) VALUES ('未提交')")
+        raise RuntimeError("模拟 500")
+
+    app.config["TESTING"] = False
+    assert client.get("/boom").status_code == 500
+    project_id = create_project(client)
+    with app.app_context():
+        rows = get_db().execute("SELECT requirement FROM projects").fetchall()
+    requirements = [row["requirement"] for row in rows]
+    assert "未提交" not in requirements
+    assert len(requirements) == 1
+
+
+
 def test_import_rejects_non_utf8_file(client):
     project_id = create_project(client)
     content = "用例标题,场景类型,操作步骤,预期结果\n标题,正常,步骤,结果\n".encode(

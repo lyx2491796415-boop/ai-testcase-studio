@@ -4,6 +4,7 @@ import csv
 import http.client
 import io
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -113,6 +114,16 @@ def load_project_run_summaries(db, project_id):
         summary["run"] = run
         summaries.append(summary)
     return summaries
+
+
+def load_existing_case_ids(db, project_id):
+    """项目当前仍存在的用例 id：被导入删除的用例不再提供缺陷登记入口。"""
+    return {
+        row["id"]
+        for row in db.execute(
+            "SELECT id FROM test_cases WHERE project_id = ?", (project_id,)
+        ).fetchall()
+    }
 
 
 def load_defect_ids_by_run_item(db, run_id):
@@ -310,8 +321,9 @@ def create_app(test_config=None):
             flash("提交的用例数据不完整，请刷新页面后重试。", "error")
             return redirect(url_for("index", project_id=project_id))
         with db:
+            updated = 0
             for index, case_id in enumerate(case_ids):
-                db.execute(
+                updated += db.execute(
                     """
                     UPDATE test_cases
                     SET title = ?, category = ?, steps = ?, expected = ?
@@ -325,8 +337,12 @@ def create_app(test_config=None):
                         case_id,
                         project_id,
                     ),
-                )
-        flash("测试用例已保存。", "success")
+                ).rowcount
+        if updated < len(case_ids):
+            # 过期页面里可能仍有已被导入删除的用例，按影响行数识别而非谎报成功。
+            flash("部分用例已被删除，本次修改未完整保存，请刷新页面后重试。", "error")
+        else:
+            flash("测试用例已保存。", "success")
         return redirect(url_for("index", project_id=project_id))
 
     @app.get("/projects/<int:project_id>/export")
@@ -590,6 +606,7 @@ def create_app(test_config=None):
             status_labels=RUN_STATUS_LABELS,
             summary=summarize_run_items(items),
             defect_by_item=load_defect_ids_by_run_item(db, run_id),
+            existing_case_ids=load_existing_case_ids(db, run["project_id"]),
         )
 
     @app.get("/runs/<int:run_id>/results")
@@ -657,6 +674,7 @@ def create_app(test_config=None):
                 summary=summarize_run_items(drafts),
                 error_message=error_message,
                 defect_by_item=load_defect_ids_by_run_item(db, run_id),
+                existing_case_ids=load_existing_case_ids(db, run["project_id"]),
             ), 400
         with db:
             db.executemany(
@@ -746,6 +764,15 @@ def create_app(test_config=None):
             return redirect(url_for("view_test_run", run_id=item["run_id"]))
         def conflict_response():
             """登记冲突时的提示与跳转；无冲突返回 None。须在写事务内调用。"""
+            # 用例可能已被导入删除（快照仍在）。不检查会登记出指向不存在用例、
+            # 永远无法复测关闭的孤儿缺陷，所以先确认用例仍在当前项目中。
+            case_exists = db.execute(
+                "SELECT 1 FROM test_cases WHERE id = ? AND project_id = ?",
+                (item["case_id"], item["project_id"]),
+            ).fetchone()
+            if not case_exists:
+                flash("该用例已被删除，无法登记缺陷。", "error")
+                return redirect(url_for("view_test_run", run_id=item["run_id"]))
             existing = db.execute(
                 "SELECT id FROM defects WHERE run_item_id = ?", (item_id,)
             ).fetchone()
@@ -1259,10 +1286,16 @@ def init_db():
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_defects_case_open "
             "ON defects (project_id, case_id) WHERE status != 'closed'"
         )
-    except sqlite3.OperationalError:
-        # 历史数据已存在同用例多条未关闭缺陷时无法建索引，
-        # 此时仅由写事务串行化保护，不阻断启动。
-        pass
+    except (sqlite3.OperationalError, sqlite3.IntegrityError):
+        # 老库里若已有同一用例的多条未关闭缺陷，建唯一索引会抛 IntegrityError；
+        # 此时仅由写事务串行化保护，记警告并给出排查 SQL，不阻断启动。
+        logging.getLogger(__name__).warning(
+            "defects 表存在同一用例的多条未关闭缺陷，未能创建 "
+            "idx_defects_case_open 唯一索引，重复登记仅由写事务保护。"
+            "排查重复项：SELECT project_id, case_id, COUNT(*) FROM defects "
+            "WHERE status != 'closed' GROUP BY project_id, case_id "
+            "HAVING COUNT(*) > 1;"
+        )
     db.commit()
 
 
