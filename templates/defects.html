@@ -86,7 +86,7 @@
                                             <input type="hidden" name="action" value="close">
                                             <select name="retest_run_id" required>
                                                 {% for run in options %}
-                                                <option value="{{ run['id'] }}">复测批次 #{{ run['id'] }} · {{ run['created_at'][:16] }}（UTC）</option>
+                                                <option value="{{ run['id'] }}">复测批次 #{{ run['id'] }} · {{ run['created_at'] }}（UTC）</option>
                                                 {% endfor %}
                                             </select>
                                             <button class="primary" type="submit">复测通过并关闭</button>

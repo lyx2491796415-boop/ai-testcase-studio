@@ -95,6 +95,100 @@ def test_import_blocked_when_deleting_case_with_open_defect(app, client):
     assert get_defect(app, defect["id"])["status"] == "open"
 
 
+def test_import_blocked_when_renaming_case_with_open_defect(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    rows = [(MOCK_TITLES[0] + "_改名", "正常场景", "步骤", "预期")]
+    rows += [(title, "正常场景", "步骤", "预期") for title in MOCK_TITLES[1:]]
+    response = import_csv(client, project_id, rows)
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "仍关联未关闭缺陷" in body
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()["c"]
+    assert count == 3
+    assert get_defect(app, defect["id"])["status"] == "open"
+
+
+def test_import_blocked_when_deleting_case_with_fixed_defect(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+    rows = [(title, "正常场景", "步骤", "预期") for title in MOCK_TITLES[1:]]
+    response = import_csv(client, project_id, rows)
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "仍关联未关闭缺陷" in body
+    assert get_defect(app, defect["id"])["status"] == "fixed"
+
+
+def test_import_allowed_when_deleting_case_with_closed_defect(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    mark_fixed(client, defect)
+    retest_run_id = create_run(client, project_id)
+    save_results(app, client, retest_run_id, ["passed", "passed", "passed"])
+    close_defect(client, defect, retest_run_id)
+    assert get_defect(app, defect["id"])["status"] == "closed"
+    rows = [(title, "正常场景", "步骤", "预期") for title in MOCK_TITLES[1:]]
+    response = import_csv(client, project_id, rows)
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "导入完成：更新 2 条、新增 0 条、删除 1 条。" in body
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()["c"]
+    assert count == 2
+    assert get_defect(app, defect["id"])["status"] == "closed"
+
+
+def test_import_blocked_when_duplicate_title_holds_open_defect(app, client):
+    project_id = create_project(client)
+    # 造重名旧数据：复制第 0 条为新用例（id 更大），缺陷将挂在这条上。
+    with app.app_context():
+        db = get_db()
+        first = db.execute(
+            "SELECT title, category, steps, expected FROM test_cases "
+            "WHERE project_id = ? ORDER BY id LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        db.execute(
+            "INSERT INTO test_cases (project_id, title, category, steps, expected) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (
+                project_id, first["title"], first["category"],
+                first["steps"], first["expected"],
+            ),
+        )
+        db.commit()
+    run_id = create_run(client, project_id)
+    save_results(
+        app, client, run_id,
+        ["passed", "passed", "passed", "failed"], {3: "重名用例失败"},
+    )
+    item = get_run_items(app, run_id)[3]
+    client.post(
+        f"/run-items/{item['id']}/defects/new",
+        data={"title": "重名缺陷", "description": "x"},
+    )
+    rows = [(title, "正常场景", "步骤", "预期") for title in MOCK_TITLES]
+    response = import_csv(client, project_id, rows)
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "仍关联未关闭缺陷" in body
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()["c"]
+    assert count == 4
+
+
 def create_run(client, project_id):
     response = client.post(f"/projects/{project_id}/runs")
     return response.headers["Location"].rstrip("/").rsplit("/", 1)[-1]

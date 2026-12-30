@@ -403,7 +403,13 @@ def create_app(test_config=None):
                 for row in blocked_rows[:5]:
                     flash(
                         f"用例「{row['title']}」仍关联未关闭缺陷，"
-                        "导入删除或改名会使其断开，已取消导入。",
+                        "导入会导致该缺陷断开关联，已取消导入。",
+                        "error",
+                    )
+                if len(blocked_rows) > 5:
+                    flash(
+                        f"共 {len(blocked_rows)} 条用例存在未关闭缺陷，"
+                        "以上仅列出前 5 条。",
                         "error",
                     )
                 flash("导入已取消，原有用例未被修改。", "error")
@@ -439,17 +445,13 @@ def create_app(test_config=None):
                     keep_ids.append(cursor.lastrowid)
                     inserted += 1
             # 删除本次导入后不再保留的旧用例（含重复标题产生的冗余行）。
-            if keep_ids:
-                placeholders = ",".join("?" for _ in keep_ids)
-                db.execute(
-                    f"DELETE FROM test_cases WHERE project_id = ? "
-                    f"AND id NOT IN ({placeholders})",
-                    (project_id, *keep_ids),
-                )
-            else:
-                db.execute(
-                    "DELETE FROM test_cases WHERE project_id = ?", (project_id,)
-                )
+            # cases 非空保证 keep_ids 至少一条，无需空集合兜底分支。
+            placeholders = ",".join("?" for _ in keep_ids)
+            db.execute(
+                f"DELETE FROM test_cases WHERE project_id = ? "
+                f"AND id NOT IN ({placeholders})",
+                (project_id, *keep_ids),
+            )
         deleted = len(to_delete)
         flash(
             f"导入完成：更新 {updated} 条、新增 {inserted} 条、删除 {deleted} 条。",
