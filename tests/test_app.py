@@ -242,7 +242,7 @@ def test_import_cases_replaces_existing(app, client):
 
     assert response.status_code == 302
     body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
-    assert "已导入 2 条用例，替换原有 3 条。" in body
+    assert "导入完成：更新 0 条、新增 2 条、删除 3 条。" in body
     assert "登录成功跳转首页" in body
     with app.app_context():
         rows = get_db().execute(
@@ -259,7 +259,7 @@ def test_import_accepts_utf8_bom(client):
     response = import_csv(client, project_id, csv_bytes([VALID_ROW], bom=True))
     assert response.status_code == 302
     body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
-    assert "已导入 1 条用例" in body
+    assert "导入完成：更新 0 条、新增 1 条、删除 3 条。" in body
 
 
 def test_import_rejects_bad_header(app, client):
@@ -317,6 +317,13 @@ def test_import_rejects_header_only_file(client):
     assert response.status_code == 302
     body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
     assert "文件中没有可导入的用例行。" in body
+
+
+def test_index_unsaved_guard_binds_save_form(client):
+    project_id = create_project(client)
+    html = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    # 脏标记必须绑定保存表单（action 以 /cases 结尾），而非用例区首个筛选表单。
+    assert 'form[action$="/cases"]' in html
 
 
 def test_import_rejects_non_utf8_file(client):

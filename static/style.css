@@ -183,7 +183,7 @@ button, .secondary {
 /* 请求异常（连接失败、超时等）与状态码失败分开着色，扫读即可分辨。 */
 .tag-error { color: #71410c; background: #fff0d5; }
 /* 复测下拉带创建时间，限宽避免把操作列撑出表格。 */
-.defect-actions select { max-width: 260px; width: 100%; box-sizing: border-box; }
+.defect-actions select { max-width: none; width: auto; box-sizing: border-box; }
 /* 报告页通过率趋势：纯 CSS 条形图，零依赖，按时间正序看质量走势。 */
 .trend-block { margin-top: 18px; }
 .trend-block h3 { font-size: 14px; color: var(--muted); margin-bottom: 10px; }

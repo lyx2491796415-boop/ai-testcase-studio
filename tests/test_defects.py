@@ -1,3 +1,4 @@
+import io
 import sqlite3
 
 import pytest
@@ -25,6 +26,73 @@ def client(app):
 def create_project(client):
     response = client.post("/generate", data={"requirement": "密码错误5次后锁定"})
     return response.headers["Location"].split("project_id=")[-1]
+
+
+MOCK_TITLES = ("正确输入时功能可用", "必填内容为空时给出提示", "输入处于规格边界")
+
+
+def mock_rows():
+    return [(title, "正常场景", "步骤", "预期") for title in MOCK_TITLES]
+
+
+def import_csv(client, project_id, rows):
+    header = "用例标题,场景类型,操作步骤,预期结果"
+    text = "\n".join([header] + [",".join(row) for row in rows]) + "\n"
+    data = {"file": (io.BytesIO(text.encode("utf-8-sig")), "cases.csv")}
+    return client.post(
+        f"/projects/{project_id}/cases/import",
+        data=data,
+        content_type="multipart/form-data",
+    )
+
+
+def test_import_same_titles_keeps_case_ids_and_defect_closable(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    with app.app_context():
+        ids_before = [
+            row["id"] for row in get_db().execute(
+                "SELECT id FROM test_cases WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        ]
+    response = import_csv(client, project_id, mock_rows())
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "导入完成：更新 3 条、新增 0 条、删除 0 条。" in body
+    with app.app_context():
+        ids_after = [
+            row["id"] for row in get_db().execute(
+                "SELECT id FROM test_cases WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        ]
+    assert ids_after == ids_before
+    # 缺陷经新批次复测通过后仍可正常关闭。
+    mark_fixed(client, defect)
+    new_run_id = create_run(client, project_id)
+    save_results(app, client, new_run_id, ["passed", "passed", "passed"])
+    close_defect(client, defect, new_run_id)
+    assert get_defect(app, defect["id"])["status"] == "closed"
+
+
+def test_import_blocked_when_deleting_case_with_open_defect(app, client):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    # 只保留后两条，删掉带待处理缺陷的第一条用例。
+    rows = [(title, "正常场景", "步骤", "预期") for title in MOCK_TITLES[1:]]
+    response = import_csv(client, project_id, rows)
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    assert "仍关联未关闭缺陷" in body
+    assert "导入已取消，原有用例未被修改。" in body
+    with app.app_context():
+        count = get_db().execute(
+            "SELECT COUNT(*) AS c FROM test_cases WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()["c"]
+    assert count == 3
+    assert get_defect(app, defect["id"])["status"] == "open"
 
 
 def create_run(client, project_id):

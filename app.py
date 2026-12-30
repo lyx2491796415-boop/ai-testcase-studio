@@ -373,13 +373,43 @@ def create_app(test_config=None):
             "SELECT id, title FROM test_cases WHERE project_id = ? ORDER BY id",
             (project_id,),
         ).fetchall()
-        old_count = len(old_rows)
         # 按标题复用原用例 id，整单替换的同时保持 case_id 稳定：
         # 缺陷与执行批次按 case_id 关联，若导入重建导致 id 变化，历史缺陷
         # 将无法与之后批次的复测条目匹配，出现「缺陷关联断开」。
         title_to_id = {}
         for row in old_rows:
             title_to_id.setdefault(row["title"], row["id"])
+        incoming_titles = {case["title"] for case in cases}
+        # 导入将被删除的旧用例：标题不在新集合中（改名/删除），
+        # 或是重复标题里多出来的行（只保留同标题第一条）。
+        to_delete = [
+            row["id"] for row in old_rows
+            if row["title"] not in incoming_titles
+            or title_to_id[row["title"]] != row["id"]
+        ]
+        # 被删除的用例若仍关联未关闭缺陷，删除会让缺陷再也无法复测关闭，
+        # 直接整单拒绝并点名，避免静默断开关联。
+        if to_delete:
+            placeholders = ",".join("?" for _ in to_delete)
+            blocked_rows = db.execute(
+                f"SELECT DISTINCT test_cases.title AS title "
+                f"FROM defects "
+                f"JOIN test_cases ON test_cases.id = defects.case_id "
+                f"WHERE defects.project_id = ? AND defects.status != 'closed' "
+                f"AND defects.case_id IN ({placeholders})",
+                (project_id, *to_delete),
+            ).fetchall()
+            if blocked_rows:
+                for row in blocked_rows[:5]:
+                    flash(
+                        f"用例「{row['title']}」仍关联未关闭缺陷，"
+                        "导入删除或改名会使其断开，已取消导入。",
+                        "error",
+                    )
+                flash("导入已取消，原有用例未被修改。", "error")
+                return redirect(url_for("index", project_id=project_id))
+        updated = 0
+        inserted = 0
         keep_ids = []
         with db:
             for case in cases:
@@ -395,6 +425,7 @@ def create_app(test_config=None):
                         ),
                     )
                     keep_ids.append(reused_id)
+                    updated += 1
                 else:
                     cursor = db.execute(
                         "INSERT INTO test_cases "
@@ -406,6 +437,7 @@ def create_app(test_config=None):
                         ),
                     )
                     keep_ids.append(cursor.lastrowid)
+                    inserted += 1
             # 删除本次导入后不再保留的旧用例（含重复标题产生的冗余行）。
             if keep_ids:
                 placeholders = ",".join("?" for _ in keep_ids)
@@ -418,7 +450,11 @@ def create_app(test_config=None):
                 db.execute(
                     "DELETE FROM test_cases WHERE project_id = ?", (project_id,)
                 )
-        flash(f"已导入 {len(cases)} 条用例，替换原有 {old_count} 条。", "success")
+        deleted = len(to_delete)
+        flash(
+            f"导入完成：更新 {updated} 条、新增 {inserted} 条、删除 {deleted} 条。",
+            "success",
+        )
         return redirect(url_for("index", project_id=project_id))
 
     @app.get("/projects/<int:project_id>/report")
