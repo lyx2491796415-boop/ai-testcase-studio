@@ -1,4 +1,5 @@
 import io
+import logging
 import sqlite3
 from contextlib import contextmanager
 
@@ -903,6 +904,56 @@ def test_init_db_tolerates_duplicate_open_defects(app, client):
             "WHERE type = 'index' AND name = 'idx_defects_case_open'"
         ).fetchone()
     assert index is None
+
+
+def test_init_db_duplicate_warning_names_cause_and_cleanup(app, client, caplog):
+    project_id = create_project(client)
+    defect = create_defect(app, client, project_id)
+    with app.app_context():
+        db = get_db()
+        db.execute("DROP INDEX IF EXISTS idx_defects_case_open")
+        db.execute(
+            "INSERT INTO defects (project_id, run_id, run_item_id, case_id, title) "
+            "VALUES (?, ?, ?, ?, '告警重复')",
+            (
+                defect["project_id"], defect["run_id"],
+                defect["run_item_id"] + 1000, defect["case_id"],
+            ),
+        )
+        db.commit()
+        with caplog.at_level(logging.WARNING, logger="app"):
+            init_db()
+
+    # 重复数据的告警要带上异常原文和清理办法，运维才能照着处理。
+    assert "多条未关闭缺陷" in caplog.text
+    assert "UNIQUE" in caplog.text
+    assert "清理前请先备份" in caplog.text
+
+
+def test_init_db_index_failure_other_than_duplicates_is_distinguished(app, caplog, monkeypatch):
+    import app as app_module
+
+    with app.app_context():
+        real_db = get_db()
+
+        class FailingIndexConnection:
+            """sqlite3.Connection 不可打补丁，用代理只让建索引这一步失败。"""
+
+            def __getattr__(self, name):
+                return getattr(real_db, name)
+
+            def execute(self, sql, *args, **kwargs):
+                if "idx_defects_case_open" in sql:
+                    raise sqlite3.OperationalError("disk I/O error")
+                return real_db.execute(sql, *args, **kwargs)
+
+        monkeypatch.setattr(app_module, "get_db", lambda: FailingIndexConnection())
+        with caplog.at_level(logging.WARNING, logger="app"):
+            init_db()
+
+    # 磁盘、权限等原因建不了索引时，不能被误报成「数据重复」。
+    assert "disk I/O error" in caplog.text
+    assert "多条未关闭缺陷" not in caplog.text
 
 
 def test_immediate_transaction_rolls_back_on_error(app):

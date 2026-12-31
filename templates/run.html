@@ -116,11 +116,12 @@
                         </div>
                         {% if item['status'] == 'failed' %}
                         <p class="defect-action">
-                            {% if item['case_id'] not in existing_case_ids %}
-                            该用例已被删除，无法登记缺陷。
-                            {% elif defect_by_item.get(item['id']) %}
+                            {# 先看是否已登记：用户要处理的是缺陷本身，其次才看用例是否还在。 #}
+                            {% if defect_by_item.get(item['id']) %}
                             已登记缺陷 #{{ defect_by_item[item['id']] }}，
                             <a href="{{ url_for('list_defects', project_id=run['project_id']) }}">去缺陷列表处理</a>。
+                            {% elif item['case_id'] not in existing_case_ids %}
+                            该用例已被删除，无法登记缺陷。
                             {% else %}
                             <a href="{{ url_for('new_defect', item_id=item['id']) }}">登记缺陷</a>，
                             把这次失败转成可跟踪的问题（需先保存执行结果）。

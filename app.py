@@ -340,7 +340,13 @@ def create_app(test_config=None):
                 ).rowcount
         if updated < len(case_ids):
             # 过期页面里可能仍有已被导入删除的用例，按影响行数识别而非谎报成功。
-            flash("部分用例已被删除，本次修改未完整保存，请刷新页面后重试。", "error")
+            # 仍存在的用例其实已经写入，提示要如实说清存了几条，
+            # 否则用户会以为全部没存而重复提交。
+            flash(
+                f"已保存 {updated} 条，{len(case_ids) - updated} 条用例已被删除、"
+                "对应修改未保存，请刷新页面后重试。",
+                "error",
+            )
         else:
             flash("测试用例已保存。", "success")
         return redirect(url_for("index", project_id=project_id))
@@ -1286,15 +1292,25 @@ def init_db():
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_defects_case_open "
             "ON defects (project_id, case_id) WHERE status != 'closed'"
         )
-    except (sqlite3.OperationalError, sqlite3.IntegrityError):
+    except sqlite3.IntegrityError as exc:
         # 老库里若已有同一用例的多条未关闭缺陷，建唯一索引会抛 IntegrityError；
         # 此时仅由写事务串行化保护，记警告并给出排查 SQL，不阻断启动。
         logging.getLogger(__name__).warning(
-            "defects 表存在同一用例的多条未关闭缺陷，未能创建 "
+            "defects 表存在同一用例的多条未关闭缺陷（%s），未能创建 "
             "idx_defects_case_open 唯一索引，重复登记仅由写事务保护。"
             "排查重复项：SELECT project_id, case_id, COUNT(*) FROM defects "
             "WHERE status != 'closed' GROUP BY project_id, case_id "
-            "HAVING COUNT(*) > 1;"
+            "HAVING COUNT(*) > 1; 清理前请先备份：把多余的未关闭缺陷"
+            "关闭（UPDATE defects SET status = 'closed' WHERE id IN (...)），"
+            "再重启即可自动建索引。",
+            exc,
+        )
+    except sqlite3.OperationalError as exc:
+        # 与重复数据区分开：这里是索引本身建不了（权限、磁盘、表结构等）。
+        logging.getLogger(__name__).warning(
+            "未能创建 idx_defects_case_open 唯一索引（%s），"
+            "重复登记仅由写事务保护。",
+            exc,
         )
     db.commit()
 

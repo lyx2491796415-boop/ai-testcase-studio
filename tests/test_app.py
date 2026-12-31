@@ -359,6 +359,46 @@ def test_save_cases_rejects_mismatched_field_counts(app, client):
     assert "测试用例已保存" in client.get(f"/?project_id={project_id}").get_data(as_text=True)
 
 
+def test_save_cases_on_stale_page_reports_partial_save(app, client):
+    project_id = create_project(client)
+    with app.app_context():
+        rows = get_db().execute(
+            "SELECT id FROM test_cases WHERE project_id = ? ORDER BY id", (project_id,)
+        ).fetchall()
+    ids = [str(row["id"]) for row in rows]
+    # 过期页面：提交前其中一条用例已被导入删除，其余用例仍然存在。
+    with app.app_context():
+        get_db().execute("DELETE FROM test_cases WHERE id = ?", (ids[0],))
+        get_db().commit()
+
+    response = client.post(
+        f"/projects/{project_id}/cases",
+        data={
+            "case_id": ids,
+            "title": [f"新标题{index}" for index in range(len(ids))],
+            "category": ["正常场景"] * len(ids),
+            "steps": ["步骤"] * len(ids),
+            "expected": ["预期"] * len(ids),
+        },
+    )
+
+    assert response.status_code == 302
+    body = client.get(f"/?project_id={project_id}").get_data(as_text=True)
+    # 提示如实说明存了几条、几条没存，不能笼统说「未完整保存」。
+    saved = len(ids) - 1
+    assert f"已保存 {saved} 条，1 条用例已被删除、对应修改未保存，请刷新页面后重试。" in body
+    assert "未完整保存" not in body
+    with app.app_context():
+        titles = [
+            row["title"]
+            for row in get_db().execute(
+                "SELECT title FROM test_cases WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        ]
+    assert titles == [f"新标题{index}" for index in range(1, len(ids))]
+
+
 def test_request_closes_db_connection(app, client, monkeypatch):
     created = []
     real_connect = sqlite3.connect
@@ -738,6 +778,59 @@ def test_key_color_pairs_meet_wcag_aa():
     assert _contrast(css_var("--accent-dark"), css_var("--panel")) >= 4.5
     assert ".eyebrow { color: var(--accent-dark)" in css
     assert ":focus-visible" in css
+
+
+def _stylesheet():
+    return (Path(__file__).resolve().parents[1] / "static" / "style.css").read_text(
+        encoding="utf-8"
+    )
+
+
+def _css_rule(css, selector):
+    # 锚定行首且后面紧跟「{」；前一行以逗号结尾说明只是分组里的一员，跳过。
+    pattern = r"(?m)(?<!,\n)^" + re.escape(selector) + r"\s*\{([^}]*)\}"
+    match = re.search(pattern, css)
+    assert match, f"样式表里找不到规则 {selector}"
+    return match.group(1)
+
+
+def test_gradient_faces_keep_white_text_at_aa():
+    # 渐变按钮的白字压在最亮的一段色标上，每一段都要单独达到 4.5:1。
+    css = _stylesheet()
+    variables = dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6})", css))
+    for selector in (".primary", ".primary:hover", ".main-nav a.active"):
+        background = re.search(r"background:\s*([^;]+);", _css_rule(css, selector))
+        assert background and "linear-gradient" in background.group(1), selector
+        stops = [
+            variables.get(token[4:-1], token) if token.startswith("var(") else token
+            for token in re.findall(r"var\(--[\w-]+\)|#[0-9a-fA-F]{6}", background.group(1))
+        ]
+        assert stops, selector
+        for stop in stops:
+            assert _contrast(stop, "#ffffff") >= 4.5, (selector, stop)
+
+
+def test_form_control_border_reaches_non_text_contrast():
+    # 控件边界按 WCAG 1.4.11 与面板底色至少 3:1，半透明描边先合成再算。
+    css = _stylesheet()
+    panel = re.search(r"--panel:\s*(#[0-9a-fA-F]{6})", css).group(1)
+    block = re.search(r"input,\s*select\s*\{([^}]*)\}", css).group(1)
+    border = re.search(r"border:\s*1px solid rgba\(([^)]*)\)", block).group(1)
+    red, green, blue, alpha = (float(value) for value in border.split(","))
+    backdrop = (int(panel[index:index + 2], 16) for index in (1, 3, 5))
+    blended = "#%02x%02x%02x" % tuple(
+        round(foreground * alpha + behind * (1 - alpha))
+        for foreground, behind in zip((red, green, blue), backdrop)
+    )
+    assert _contrast(blended, panel) >= 3.0
+
+
+def test_blocked_and_error_tags_use_different_colors():
+    # 「阻塞」与「请求异常」含义不同，不能只靠文字区分。
+    css = _stylesheet()
+    blocked = re.search(r"color:\s*([^;]+)", _css_rule(css, ".tag-blocked")).group(1)
+    error = re.search(r"color:\s*([^;]+)", _css_rule(css, ".tag-error")).group(1)
+    assert blocked != error
 
 
 def test_favicon_is_served(client):
