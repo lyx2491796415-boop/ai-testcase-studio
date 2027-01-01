@@ -279,7 +279,7 @@ select:focus {
 .skip-link {
     position: absolute;
     left: 12px;
-    top: -48px;
+    top: -60px;
     z-index: 100;
     padding: 12px 18px;
     color: #fff;
@@ -909,4 +909,6 @@ footer {
     .table-wrap { overflow: visible; }
     .run-table { min-width: 0; font-size: 12px; }
     .run-table th, .run-table td { padding: 6px; }
+    .skip-link { display: none !important; }
+    .notice:focus, .notice:focus-visible { outline: none !important; box-shadow: none !important; }
 }

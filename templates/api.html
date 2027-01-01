@@ -9,7 +9,7 @@
 </head>
 <body>
     <a href="#main-content" class="skip-link">跳到主内容</a>
-    <main class="page-shell" id="main-content">
+    <div class="page-shell">
         <header class="hero">
             <span class="eyebrow">API TEST RUNNER</span>
             <h1>接口测试</h1>
@@ -20,6 +20,8 @@
             <a href="{{ url_for('index') }}">用例生成</a>
             <a class="active" href="{{ url_for('api_test') }}">接口测试</a>
         </nav>
+
+        <main id="main-content" tabindex="-1">
 
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
@@ -90,13 +92,14 @@
         </section>
         <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
     </main>
+    </div>
 <script>
-// 提交后焦点移到提示信息，避免回到页首反复 Tab。
+// 提交后焦点移到提示信息，避免回到页首反复 Tab；只聚焦提交后出现的提示，排除常驻说明。
 (function () {
-    const notice = document.querySelector('.notice');
-    if (!notice) return;
-    notice.tabIndex = -1;
-    notice.focus();
+    const notices = document.querySelectorAll('.notice[role="alert"], .notice[role="status"]');
+    if (!notices.length) return;
+    notices.forEach(function (n) { n.tabIndex = -1; });
+    notices[0].focus();
 })();
 </script>
 </body>

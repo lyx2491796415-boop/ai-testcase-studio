@@ -9,7 +9,7 @@
 </head>
 <body>
     <a href="#main-content" class="skip-link">跳到主内容</a>
-    <main class="page-shell" id="main-content">
+    <div class="page-shell">
         <header class="hero">
             <span class="eyebrow">TEST REPORT</span>
             <h1>测试报告</h1>
@@ -21,6 +21,8 @@
             <a href="{{ url_for('api_test') }}">接口测试</a>
             <button class="primary nav-action" type="button" onclick="window.print()">打印 / 存为 PDF</button>
         </nav>
+
+        <main id="main-content" tabindex="-1">
 
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
@@ -162,5 +164,6 @@
         </div>
         <footer class="print-hidden">AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
     </main>
+    </div>
 </body>
 </html>

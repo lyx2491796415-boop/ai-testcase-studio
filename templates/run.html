@@ -9,7 +9,7 @@
 </head>
 <body>
     <a href="#main-content" class="skip-link">跳到主内容</a>
-    <main class="page-shell" id="main-content">
+    <div class="page-shell">
         <header class="hero">
             <span class="eyebrow">TEST RUN</span>
             <h1>执行批次 #{{ run['id'] }}</h1>
@@ -21,6 +21,8 @@
             <a href="{{ url_for('report', project_id=run['project_id']) }}">项目测试报告</a>
             <a href="{{ url_for('list_defects', project_id=run['project_id']) }}">缺陷列表</a>
         </nav>
+
+        <main id="main-content" tabindex="-1">
 
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
@@ -143,6 +145,7 @@
 
         <footer>执行结果必须来自真实操作，AI 不得代替人工判定通过。</footer>
     </main>
+    </div>
 <script>
 (function () {
     const form = document.querySelector('form[action$="/results"]');
@@ -229,12 +232,12 @@
 })();
 </script>
 <script>
-// 提交后焦点移到提示信息，避免回到页首反复 Tab。
+// 提交后焦点移到提示信息，避免回到页首反复 Tab；只聚焦提交后出现的提示，排除常驻说明。
 (function () {
-    const notice = document.querySelector('.notice');
-    if (!notice) return;
-    notice.tabIndex = -1;
-    notice.focus();
+    const notices = document.querySelectorAll('.notice[role="alert"], .notice[role="status"]');
+    if (!notices.length) return;
+    notices.forEach(function (n) { n.tabIndex = -1; });
+    notices[0].focus();
 })();
 </script>
 </body>

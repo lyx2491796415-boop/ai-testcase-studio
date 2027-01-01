@@ -9,7 +9,7 @@
 </head>
 <body>
     <a href="#main-content" class="skip-link">跳到主内容</a>
-    <main class="page-shell" id="main-content">
+    <div class="page-shell">
         <header class="hero">
             <span class="eyebrow">DEFECT</span>
             <h1>{{ page_title }}</h1>
@@ -20,6 +20,8 @@
             <a href="{{ url_for('view_test_run', run_id=item['run_id']) }}">返回执行批次</a>
             <a href="{{ url_for('list_defects', project_id=project_id) }}">返回缺陷列表</a>
         </nav>
+
+        <main id="main-content" tabindex="-1">
 
         {% if error_message %}
         <div class="notice error" role="alert">{{ error_message }}本次修改尚未保存，请修正后重新提交。</div>
@@ -63,13 +65,14 @@
 
         <footer>缺陷结论必须来自真实复测，不能仅凭修复说明关闭。</footer>
     </main>
+    </div>
 <script>
-// 提交后焦点移到提示信息，避免回到页首反复 Tab。
+// 提交后焦点移到提示信息，避免回到页首反复 Tab；只聚焦提交后出现的提示，排除常驻说明。
 (function () {
-    const notice = document.querySelector('.notice');
-    if (!notice) return;
-    notice.tabIndex = -1;
-    notice.focus();
+    const notices = document.querySelectorAll('.notice[role="alert"], .notice[role="status"]');
+    if (!notices.length) return;
+    notices.forEach(function (n) { n.tabIndex = -1; });
+    notices[0].focus();
 })();
 </script>
 </body>

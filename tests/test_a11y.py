@@ -1,0 +1,82 @@
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+TEMPLATES = ROOT / "templates"
+STYLE = ROOT / "static" / "style.css"
+
+TEMPLATES_LIST = [
+    "index.html",
+    "run.html",
+    "defects.html",
+    "api.html",
+    "defect_form.html",
+    "report.html",
+]
+
+FOCUS_TEMPLATES = [
+    "index.html",
+    "run.html",
+    "defects.html",
+    "api.html",
+    "defect_form.html",
+]
+
+
+def _read(path):
+    return Path(path).read_text(encoding="utf-8")
+
+
+def test_focus_border_is_solid_dark():
+    css = _read(STYLE)
+    assert "border-color: #a63a1c;" in css
+    assert "border-color: rgba(200, 75, 38, 0.55)" not in css
+
+
+def test_375px_targets_meet_24px():
+    css = _read(STYLE)
+    assert css.count("min-width: 24px") >= 2
+    assert css.count("min-height: 24px") >= 2
+    assert ".run-link" in css and ".defect-action a" in css
+
+
+def test_skip_link_and_main_target_in_all_templates():
+    for name in TEMPLATES_LIST:
+        html = _read(TEMPLATES / name)
+        assert 'class="skip-link"' in html, f"{name} 缺少 skip link"
+        assert 'id="main-content" tabindex="-1"' in html, f"{name} 缺少 main 目标"
+        nav_pos = html.find("</nav>")
+        main_pos = html.find('id="main-content" tabindex="-1"')
+        assert nav_pos != -1 and main_pos != -1, f"{name} 结构缺失"
+        assert main_pos > nav_pos, f"{name} main 目标不在导航之后"
+
+
+def test_run_page_focus_excludes_note():
+    html = _read(TEMPLATES / "run.html")
+    assert '.notice[role="alert"], .notice[role="status"]' in html
+    assert "document.querySelector('.notice')" not in html
+
+
+def test_submit_focuses_notice():
+    for name in FOCUS_TEMPLATES:
+        html = _read(TEMPLATES / name)
+        assert "notices[0].focus()" in html, f"{name} 提交后未聚焦提示"
+        assert 'role="alert"], .notice[role="status"]' in html, f"{name} 未排除常驻说明"
+
+
+def test_fixed_status_is_blue():
+    css = _read(STYLE)
+    assert ".tag-fixed" in css
+    assert ".stat-fixed" in css
+    assert "#1f5370" in css
+    defects = _read(TEMPLATES / "defects.html")
+    assert "'fixed': 'tag-fixed'" in defects
+    report = _read(TEMPLATES / "report.html")
+    assert "stat-fixed" in report
+
+
+def test_print_hides_skip_link_and_focus():
+    css = _read(STYLE)
+    print_block = css.split("@media print")[1]
+    assert ".skip-link { display: none !important; }" in print_block
+    assert ".notice:focus, .notice:focus-visible" in print_block
+    assert "box-shadow: none !important" in print_block
