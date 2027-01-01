@@ -47,4 +47,4 @@ flask --app 'app:create_app()' run --port 5003
 python -m pytest -q
 ```
 
-浏览器测试（Playwright）：未安装 playwright 包时整个模块跳过；装了包但没装浏览器时本地自动跳过，设 `CI=1` 会直接报错（CI 必须运行浏览器测试）。
+浏览器测试（Playwright）：缺少 playwright 包或浏览器时，本地会跳过；设 `CI=1` 时，两种情况都会直接报错（CI 必须运行浏览器测试）。
