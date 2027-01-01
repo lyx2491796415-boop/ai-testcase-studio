@@ -124,6 +124,25 @@ def test_logout_revokes_old_session_cookie(secured_client):
     assert secured_client.get("/").status_code == 302
 
 
+def test_relogin_after_logout_not_revoked(secured_client):
+    # 回归：退出后同一瞬间的重新登录不被吊销机制误杀（浮点时钟同刻边界）。
+    assert _login(secured_client).status_code == 302
+    assert secured_client.get("/logout").status_code == 302
+    assert _login(secured_client).status_code == 302
+    assert secured_client.get("/").status_code == 200
+
+
+def test_login_failures_capped(secured_client):
+    # 回归：失败记录超过容量上限时自动清理最旧记录，防止长期运行内存膨胀。
+    secured_app = secured_client.application
+    secured_app.config["LOGIN_FAILURES"] = {
+        f"user{i}": (1, 0.0) for i in range(1200)
+    }
+    response = _login(secured_client, username="probe", password="wrong")
+    assert "账号或密码不正确" in response.get_data(as_text=True)
+    assert len(secured_app.config["LOGIN_FAILURES"]) <= 1000
+
+
 def test_login_sets_samesite_cookie(secured_client):
     response = secured_client.get("/login")
     set_cookie = response.headers.get("Set-Cookie", "")

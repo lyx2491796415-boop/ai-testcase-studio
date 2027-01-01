@@ -249,7 +249,8 @@ def create_app(test_config=None):
             return None
         if session.get("authenticated"):
             # 退出时记录吊销时刻：在此之前登录的会话（含被重放的旧 Cookie）一律失效。
-            if session.get("issued_at", 0) <= app.config.get("SESSION_REVOKED_BEFORE", 0):
+            # 严格小于：退出后同一瞬间的重新登录不受影响，避免浮点时钟同刻误杀。
+            if session.get("issued_at", 0) < app.config.get("SESSION_REVOKED_BEFORE", 0):
                 session.clear()
                 return redirect(url_for("login", next=request.full_path))
             return None
@@ -274,6 +275,10 @@ def create_app(test_config=None):
                 username = request.form.get("username", "").strip()
                 password = request.form.get("password", "")
                 failures = app.config.setdefault("LOGIN_FAILURES", {})
+                if len(failures) > 1000:
+                    # 容量上限：清理最旧的记录，防止长期运行时字典无限膨胀。
+                    for stale in sorted(failures, key=lambda k: failures[k][1])[:500]:
+                        failures.pop(stale, None)
                 now = time.time()
                 count, last = failures.get(username, (0, 0.0))
                 if count >= 5 and now - last < 300:

@@ -22,5 +22,6 @@ USER appuser
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login')" || exit 1
 
-# 单用户门禁：运行时用 -e APP_USERNAME / -e APP_PASSWORD 传入
-CMD ["gunicorn", "--workers", "2", "--bind", "0.0.0.0:8000", "app:create_app()"]
+# 单用户门禁：运行时用 -e APP_USERNAME / -e APP_PASSWORD 传入。
+# 单 worker 多线程：登录限频与会话吊销是进程内状态，多 worker 会跨进程失效。
+CMD ["gunicorn", "--workers", "1", "--threads", "4", "--bind", "0.0.0.0:8000", "app:create_app()"]

@@ -58,6 +58,8 @@ docker run -d --name testcase-studio -p 8000:8000 \
 
 访问 http://127.0.0.1:8000 。`instance` 卷保存 SQLite 数据库；`APP_PASSWORD` 不传（或为空）时开放访问，传了即启用单用户登录门禁。登出：浏览器访问 `/logout`。
 
+安全提示：Windows 本地部署时，自动生成的 `instance/secret_key` 受系统权限模型限制（可能对同机其他用户可读），建议显式设置 `FLASK_SECRET_KEY`；Linux/Docker 下文件权限为 0o600。容器以单 worker 多线程运行，保证登录限频与会话吊销的进程内状态跨请求一致。
+
 ## 测试
 
 ```bash
