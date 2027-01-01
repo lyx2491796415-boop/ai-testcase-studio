@@ -28,7 +28,6 @@ from flask import (
     url_for,
 )
 
-load_dotenv()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
@@ -1501,10 +1500,9 @@ def repair_project_requirements():
     return repaired, unrepaired
 
 
-app = create_app()
-
-
 if __name__ == "__main__":
+    load_dotenv()
+    app = create_app()
     if "--repair-requirements" in sys.argv:
         with app.app_context():
             repaired, unrepaired = repair_project_requirements()

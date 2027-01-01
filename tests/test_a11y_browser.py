@@ -1,6 +1,10 @@
+import os
 import threading
 
 import pytest
+
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
 
@@ -25,12 +29,19 @@ def live_server(tmp_path_factory):
         yield f"http://127.0.0.1:{server.server_port}"
     finally:
         server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture(scope="module")
 def browser():
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        try:
+            browser = p.chromium.launch()
+        except PlaywrightError as exc:
+            message = "Playwright 浏览器未安装，请先运行：python -m playwright install chromium"
+            if os.getenv("CI"):
+                pytest.fail(f"{message}（CI 必须运行浏览器测试）：{exc}")
+            pytest.skip(f"{message}（本地可跳过）")
         try:
             yield browser
         finally:
