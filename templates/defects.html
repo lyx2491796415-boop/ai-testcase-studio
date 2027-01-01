@@ -8,7 +8,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <main class="page-shell">
+    <a href="#main-content" class="skip-link">跳到主内容</a>
+    <main class="page-shell" id="main-content">
         <header class="hero">
             <span class="eyebrow">DEFECTS</span>
             <h1>缺陷列表</h1>
@@ -34,7 +35,7 @@
             <div class="stat-row">
                 <div class="stat-card"><b>{{ defects|length }}</b><span>缺陷总数</span></div>
                 <div class="stat-card stat-fail"><b>{{ counts['open'] }}</b><span>待处理</span></div>
-                <div class="stat-card stat-blocked"><b>{{ counts['fixed'] }}</b><span>已修复</span></div>
+                <div class="stat-card stat-fixed"><b>{{ counts['fixed'] }}</b><span>已修复</span></div>
                 <div class="stat-card stat-pass"><b>{{ counts['closed'] }}</b><span>已关闭</span></div>
             </div>
         </section>
@@ -56,7 +57,7 @@
                     <tbody>
                         {% for defect in defects %}
                         {% set tag_class = {
-                            'open': 'tag-fail', 'fixed': 'tag-blocked', 'closed': 'tag-pass'
+                            'open': 'tag-fail', 'fixed': 'tag-fixed', 'closed': 'tag-pass'
                         }[defect['status']] %}
                         <tr>
                             <td class="nowrap">#{{ defect['id'] }}</td>
@@ -109,5 +110,14 @@
 
         <footer>缺陷结论必须来自真实复测，不能仅凭修复说明关闭。</footer>
     </main>
+<script>
+// 提交后焦点移到提示信息，避免回到页首反复 Tab。
+(function () {
+    const notice = document.querySelector('.notice');
+    if (!notice) return;
+    notice.tabIndex = -1;
+    notice.focus();
+})();
+</script>
 </body>
 </html>

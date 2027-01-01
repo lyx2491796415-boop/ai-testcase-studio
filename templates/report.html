@@ -8,7 +8,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <main class="page-shell">
+    <a href="#main-content" class="skip-link">跳到主内容</a>
+    <main class="page-shell" id="main-content">
         <header class="hero">
             <span class="eyebrow">TEST REPORT</span>
             <h1>测试报告</h1>
@@ -107,7 +108,7 @@
             <div class="stat-row">
                 <div class="stat-card"><b>{{ defect_counts.values()|sum }}</b><span>缺陷总数</span></div>
                 <div class="stat-card stat-fail"><b>{{ defect_counts['open'] }}</b><span>待处理</span></div>
-                <div class="stat-card stat-blocked"><b>{{ defect_counts['fixed'] }}</b><span>已修复</span></div>
+                <div class="stat-card stat-fixed"><b>{{ defect_counts['fixed'] }}</b><span>已修复</span></div>
                 <div class="stat-card stat-pass"><b>{{ defect_counts['closed'] }}</b><span>已关闭</span></div>
             </div>
             <div class="actions print-hidden">

@@ -8,7 +8,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <main class="page-shell">
+    <a href="#main-content" class="skip-link">跳到主内容</a>
+    <main class="page-shell" id="main-content">
         <header class="hero">
             <span class="eyebrow">DEFECT</span>
             <h1>{{ page_title }}</h1>
@@ -62,5 +63,14 @@
 
         <footer>缺陷结论必须来自真实复测，不能仅凭修复说明关闭。</footer>
     </main>
+<script>
+// 提交后焦点移到提示信息，避免回到页首反复 Tab。
+(function () {
+    const notice = document.querySelector('.notice');
+    if (!notice) return;
+    notice.tabIndex = -1;
+    notice.focus();
+})();
+</script>
 </body>
 </html>
