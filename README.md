@@ -33,7 +33,7 @@ python -m playwright install chromium
 python app.py
 ```
 
-访问 http://127.0.0.1:5000 。`python app.py` 会开启 Flask 调试模式，仅用于本地开发。
+访问 http://127.0.0.1:5000 。`python app.py` 默认不开调试模式；本地调试时用 `FLASK_DEBUG=1 python app.py` 开启。
 
 开发时换端口：
 

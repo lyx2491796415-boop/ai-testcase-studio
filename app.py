@@ -222,7 +222,11 @@ def create_app(test_config=None):
         if db is not None:
             db.rollback()
             db.close()
-        return render_template("500.html"), 500
+        try:
+            return render_template("500.html"), 500
+        except Exception:
+            # 500 页自身渲染失败（如模板缺失）时兜底返回纯文本，不再抛第二次错。
+            return "页面出错了，请返回重试。", 500
 
     @app.get("/")
     def index():
@@ -1117,6 +1121,18 @@ def sanitize_csv_cell(value):
     return text
 
 
+def unescape_csv_cell(value):
+    """与导出配对：剥掉导出时为防公式注入加的单引号前缀。
+
+    只有单引号后紧跟公式前缀字符才剥，普通单引号开头的内容保持原样；
+    用户刻意写的 "'=..." 导入后同样会失去前导单引号，以导出导入往返一致优先。
+    """
+    text = str(value)
+    if len(text) >= 2 and text[0] == "'" and text[1] in CSV_FORMULA_PREFIXES:
+        return text[1:]
+    return text
+
+
 def parse_import_csv(raw_bytes):
     """解析导入的用例 CSV，返回 (cases, errors)。
 
@@ -1143,7 +1159,7 @@ def parse_import_csv(raw_bytes):
         if len(row) != len(IMPORT_HEADER):
             errors.append(f"第 {line_no} 行应有 4 列，实际 {len(row)} 列。")
             continue
-        title, category, steps, expected = (cell.strip() for cell in row)
+        title, category, steps, expected = (unescape_csv_cell(cell.strip()) for cell in row)
         if not title:
             errors.append(f"第 {line_no} 行用例标题不能为空。")
             continue
@@ -1538,4 +1554,6 @@ if __name__ == "__main__":
         if unrepaired:
             print(f"另有 {unrepaired} 条疑似乱码但无法自动还原，请在页面中重新录入。")
     else:
-        app.run(debug=True)
+        # 调试模式默认关闭，避免生产环境泄露堆栈或被注入调试代码。
+        debug_mode = os.getenv("FLASK_DEBUG") == "1"
+        app.run(debug=debug_mode)

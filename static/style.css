@@ -637,6 +637,16 @@ button:disabled {
     border-radius: 16px;
 }
 
+/* 表格实际横向溢出时（common.js 检测）显示滑动提示，宽屏或内容不超宽时不显示。 */
+.table-wrap.is-scrollable::after {
+    content: "表格超出屏幕宽度，可左右滑动查看";
+    display: block;
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
+}
+
 .run-table {
     width: 100%;
     min-width: 640px;
@@ -869,15 +879,7 @@ footer {
     .panel { padding: 20px; border-radius: 22px; }
     .case-fields { grid-template-columns: 1fr; }
     .api-form { flex-direction: column; align-items: stretch; }
-    /* 窄屏下表格（最小宽 640px）必然横向滚动：底部提示可滑动，避免内容被误认为截断。 */
-    .table-wrap::after {
-        content: "表格超出屏幕宽度，可左右滑动查看";
-        display: block;
-        margin-top: 6px;
-        color: var(--muted);
-        font-size: 12px;
-        text-align: center;
-    }
+
 }
 
 @media print {
@@ -923,6 +925,7 @@ footer {
     .run-table { min-width: 0; font-size: 12px; }
     .run-table th, .run-table td { padding: 6px; }
     .skip-link { display: none !important; }
+    .table-wrap::after { display: none !important; }
     .notice:focus, .notice:focus-visible { outline: none !important; box-shadow: none !important; }
     *:focus, *:focus-visible { outline: none !important; box-shadow: none !important; }
     /* 聚焦控件打印时恢复默认描边、背景和装饰阴影，与未聚焦时一致。 */
