@@ -1,5 +1,7 @@
 # 测例工坊（AI Testcase Studio）
 
+[![Tests](https://github.com/lyx2491796415-boop/ai-testcase-studio/actions/workflows/test.yml/badge.svg)](https://github.com/lyx2491796415-boop/ai-testcase-studio/actions/workflows/test.yml)
+
 把一段功能需求变成可编辑、可导出的测试用例，并支持执行批次、缺陷跟踪与测试报告。
 
 ## 功能
@@ -48,3 +50,4 @@ python -m pytest -q
 ```
 
 浏览器测试（Playwright）：缺少 playwright 包或浏览器时，本地会跳过；设 `CI=1` 时，两种情况都会直接报错（CI 必须运行浏览器测试）。
+CI：每次推送到 main（或提交 PR），GitHub Actions 自动安装依赖与 Chromium 并跑全量测试，状态见上方徽章。
