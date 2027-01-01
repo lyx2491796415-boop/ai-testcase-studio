@@ -19,4 +19,12 @@ jobs:
       - name: 安装 Playwright 浏览器
         run: python -m playwright install --with-deps chromium
       - name: 运行全量测试（CI 环境下浏览器测试必须执行）
-        run: python -m pytest -q
+        run: |
+          set -o pipefail
+          python -m pytest -q --tb=short 2>&1 | tee pytest-output.txt
+      - name: 上传 pytest 输出
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-output
+          path: pytest-output.txt
