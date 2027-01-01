@@ -203,7 +203,9 @@ def create_app(test_config=None):
 
     # 门禁启用且未显式配置密钥时，自动生成强密钥并持久化到 instance 目录，
     # 避免沿用公开默认值导致会话可被伪造；重启后会话仍有效。
+    # 注意先确保 instance 目录存在：DATABASE 可指向 tmp 等外部路径，此时没人建它。
     if app.config.get("APP_PASSWORD") and not os.getenv("FLASK_SECRET_KEY"):
+        os.makedirs(app.instance_path, exist_ok=True)
         key_file = os.path.join(app.instance_path, "secret_key")
         if os.path.exists(key_file):
             with open(key_file, encoding="utf-8") as handle:

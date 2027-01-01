@@ -85,3 +85,21 @@ def test_static_and_login_exempt_from_gate(secured_client):
     # 未登录也能拿到静态资源与登录页
     assert secured_client.get("/login").status_code == 200
     assert secured_client.get("/static/style.css").status_code == 200
+
+def test_secret_key_generated_when_gate_enabled(tmp_path, monkeypatch):
+    # 回归：全新环境（无 instance 目录、无 .env）启用门禁不应崩溃，
+    # 且自动生成的密钥不落在公开默认值上（CI 曾因 instance 目录缺失而失败）。
+    monkeypatch.delenv("FLASK_SECRET_KEY", raising=False)
+    app = create_app(
+        {
+            "TESTING": True,
+            "DATABASE": str(tmp_path / "test.db"),
+            "SECRET_KEY": "test-only",
+            "AI_TESTCASE_MOCK": True,
+            "APP_PASSWORD": "pw",
+        }
+    )
+    assert app.config["SECRET_KEY"] != "local-development-only"
+    from pathlib import Path
+
+    assert Path(app.instance_path, "secret_key").exists()
