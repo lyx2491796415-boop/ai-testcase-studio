@@ -1,3 +1,4 @@
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -27,6 +28,29 @@ def _read(path):
     return Path(path).read_text(encoding="utf-8")
 
 
+class _MainStructureParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_main = False
+        self.hero_in_main = False
+        self.footer_in_main = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "main" and attrs.get("id") == "main-content":
+            self.in_main = True
+        if not self.in_main:
+            return
+        if tag == "header" and "hero" in (attrs.get("class") or "").split():
+            self.hero_in_main = True
+        if tag == "footer":
+            self.footer_in_main = True
+
+    def handle_endtag(self, tag):
+        if tag == "main":
+            self.in_main = False
+
+
 def test_focus_border_is_solid_dark():
     css = _read(STYLE)
     assert "border-color: #a63a1c;" in css
@@ -53,12 +77,10 @@ def test_skip_link_and_main_target_in_all_templates():
 
 def test_404_main_contains_hero_not_footer():
     html = _read(TEMPLATES / "404.html")
-    main_pos = html.find('id="main-content"')
-    hero_pos = html.find('class="hero"')
-    footer_pos = html.find("<footer>")
-    assert main_pos != -1 and hero_pos != -1 and footer_pos != -1
-    assert hero_pos > main_pos, "404 标题应在 main 内"
-    assert footer_pos > hero_pos, "404 页脚应在标题之后"
+    parser = _MainStructureParser()
+    parser.feed(html)
+    assert parser.hero_in_main, "404 标题应在 main 内"
+    assert not parser.footer_in_main, "404 页脚应在 main 外"
 
 
 def test_run_page_focus_selects_only_alert():
@@ -104,6 +126,8 @@ def test_print_hides_skip_link_and_focus():
     assert "*:focus, *:focus-visible { outline: none !important; box-shadow: none !important; }" in print_block
     assert "textarea:focus, input:focus, select:focus" in print_block
     assert "border-color: rgba(22, 36, 45, 0.55) !important;" in print_block
+    assert "background: rgba(255, 255, 255, 0.56) !important;" in print_block
+    assert "box-shadow: inset 0 1px 2px rgba(24, 42, 58, 0.06), 0 1px 0 rgba(255, 255, 255, 0.7) !important;" in print_block
 
 
 def test_main_content_has_no_focus_ring():
