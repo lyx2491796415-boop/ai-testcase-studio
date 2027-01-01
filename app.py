@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 
 import csv
+import hmac
 import http.client
 import io
 import json
@@ -25,6 +26,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 
@@ -187,6 +189,9 @@ def create_app(test_config=None):
         SECRET_KEY=os.getenv("FLASK_SECRET_KEY", "local-development-only"),
         DATABASE=os.path.join(app.instance_path, "testcase_studio.db"),
         AI_TESTCASE_MOCK=os.getenv("AI_TESTCASE_MOCK") == "1",
+        # 配置 APP_PASSWORD 即启用单用户登录门禁；未配置时开放访问（本地开发模式）。
+        APP_USERNAME=os.getenv("APP_USERNAME", "admin"),
+        APP_PASSWORD=os.getenv("APP_PASSWORD"),
     )
     if test_config:
         app.config.update(test_config)
@@ -209,6 +214,41 @@ def create_app(test_config=None):
     @app.get("/favicon.ico")
     def favicon():
         return app.send_static_file("favicon.svg")
+
+    @app.before_request
+    def require_login():
+        # 配置了 APP_PASSWORD 才启用登录门禁；未配置时开放访问（本地开发模式）。
+        if not app.config.get("APP_PASSWORD"):
+            return None
+        if request.endpoint in ("static", "favicon", "login", "logout"):
+            return None
+        if session.get("authenticated"):
+            return None
+        return redirect(url_for("login", next=request.full_path))
+
+    @app.route("/login", methods=("GET", "POST"))
+    def login():
+        error = None
+        if request.method == "POST":
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            expected_password = app.config.get("APP_PASSWORD") or ""
+            username_ok = hmac.compare_digest(username, app.config["APP_USERNAME"])
+            password_ok = hmac.compare_digest(password, expected_password)
+            if username_ok and password_ok:
+                session["authenticated"] = True
+                # 只允许站内相对路径回跳，拒绝 //evil 等开放重定向。
+                next_url = request.args.get("next") or url_for("index")
+                if not next_url.startswith("/") or next_url.startswith("//"):
+                    next_url = url_for("index")
+                return redirect(next_url)
+            error = "账号或密码不正确。"
+        return render_template("login.html", error=error)
+
+    @app.get("/logout")
+    def logout():
+        session.pop("authenticated", None)
+        return redirect(url_for("login"))
 
     @app.errorhandler(404)
     def not_found(error):

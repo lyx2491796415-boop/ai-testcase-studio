@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>登录 · 测例工坊</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <a href="#main-content" class="skip-link">跳到主内容</a>
+    <div class="page-shell">
+        <main id="main-content" tabindex="-1">
+            <header class="hero">
+                <span class="eyebrow">SIGN IN</span>
+                <h1>登录测例工坊</h1>
+                <p>本站已开启访问门禁，请输入账号密码后继续。</p>
+            </header>
+
+            {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+
+            <section class="panel">
+                <form method="post" action="{{ url_for('login', next=request.args.get('next', '')) }}">
+                    <label class="defect-field">账号
+                        <input name="username" required autocomplete="username">
+                    </label>
+                    <label class="defect-field">密码
+                        <input name="password" type="password" required autocomplete="current-password">
+                    </label>
+                    <div class="actions">
+                        <button class="primary" type="submit">登录</button>
+                    </div>
+                </form>
+            </section>
+        </main>
+        <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
+    </div>
+</body>
+</html>

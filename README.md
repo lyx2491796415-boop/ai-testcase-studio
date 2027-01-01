@@ -43,6 +43,21 @@ flask --app 'app:create_app()' run --port 5003
 
 `flask` 命令仅用于开发调试；生产环境应把 `app:create_app()` 交给 WSGI 服务器（如 gunicorn、waitress）托管。
 
+## Docker 部署
+
+```bash
+docker build -t testcase-studio .
+docker run -d --name testcase-studio -p 8000:8000 \
+  -v "$PWD/instance:/app/instance" \
+  -e DASHSCOPE_API_KEY=你的Key \
+  -e FLASK_SECRET_KEY=一串随机字符 \
+  -e APP_USERNAME=admin \
+  -e APP_PASSWORD=你的登录密码 \
+  testcase-studio
+```
+
+访问 http://127.0.0.1:8000 。`instance` 卷保存 SQLite 数据库；`APP_PASSWORD` 不传（或为空）时开放访问，传了即启用单用户登录门禁。登出：浏览器访问 `/logout`。
+
 ## 测试
 
 ```bash
