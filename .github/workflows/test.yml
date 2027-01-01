@@ -22,6 +22,11 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest -q --tb=short 2>&1 | tee pytest-output.txt
+      - name: 失败摘要写进注解
+        if: failure()
+        run: |
+          grep "FAILED" pytest-output.txt | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+          printf "::error title=pytest-tail::%s\n" "$(tail -n 30 pytest-output.txt | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g' | cut -c1-900)"
       - name: 上传 pytest 输出
         if: always()
         uses: actions/upload-artifact@v4
