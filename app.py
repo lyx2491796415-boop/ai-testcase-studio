@@ -215,6 +215,15 @@ def create_app(test_config=None):
         # 非法编号（如 /runs/abc）统一给中文提示，不暴露英文默认页。
         return render_template("404.html"), 404
 
+    @app.errorhandler(500)
+    def internal_error(error):
+        # 出错时可能带着未回滚的写事务：先回滚再关连接，避免留下写锁。
+        db = g.pop("db", None)
+        if db is not None:
+            db.rollback()
+            db.close()
+        return render_template("500.html"), 500
+
     @app.get("/")
     def index():
         project_id = request.args.get("project_id", type=int)
@@ -372,7 +381,14 @@ def create_app(test_config=None):
         writer = csv.writer(output)
         writer.writerow(["用例标题", "场景类型", "操作步骤", "预期结果"])
         for row in rows:
-            writer.writerow([row["title"], row["category"], row["steps"], row["expected"]])
+            writer.writerow(
+                [
+                    sanitize_csv_cell(row["title"]),
+                    sanitize_csv_cell(row["category"]),
+                    sanitize_csv_cell(row["steps"]),
+                    sanitize_csv_cell(row["expected"]),
+                ]
+            )
         # f-string 等价拼接，避免字符串加法被安全规则误判为 SQL/注入拼接。
         content = f"\ufeff{output.getvalue()}"
         # text/* 由 Flask 自动补 charset=utf-8，重复写会出现两个 charset。
@@ -1089,6 +1105,16 @@ def create_app(test_config=None):
 
 IMPORT_HEADER = ["用例标题", "场景类型", "操作步骤", "预期结果"]
 IMPORT_MAX_CASES = 20
+
+# Excel 把以这些字符开头的单元格当公式执行，导出时统一前置单引号防注入。
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_csv_cell(value):
+    text = str(value)
+    if text.startswith(CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 def parse_import_csv(raw_bytes):

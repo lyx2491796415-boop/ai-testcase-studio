@@ -108,7 +108,7 @@
                     {% if not cases %}
                     <p class="empty-tip">
                         {% if keyword or category %}没有符合筛选条件的用例。
-                        {% else %}这个项目还没有用例，先在上方生成或导入。{% endif %}
+                        {% else %}这个项目还没有用例，先在上方生成，或用下方导入 CSV。{% endif %}
                     </p>
                     {% endif %}
                 </div>
@@ -120,6 +120,12 @@
                 </div>
             </form>
             {% if cases %}
+            <form class="create-run-form" method="post"
+                action="{{ url_for('create_test_run', project_id=project['id']) }}">
+                <button class="secondary" type="submit">创建执行批次</button>
+                <p class="empty-tip">保存当前已保存用例的快照，历史批次不会被后续修改覆盖。创建批次包含全部用例，与当前筛选无关。</p>
+            </form>
+            {% endif %}
             <form class="import-form" method="post"
                 action="{{ url_for('import_cases', project_id=project['id']) }}"
                 enctype="multipart/form-data">
@@ -130,14 +136,8 @@
                     </label>
                     <button class="secondary" type="submit">整单替换导入</button>
                 </div>
-                <p class="empty-tip">格式与导出一致（UTF-8 编码的四列 CSV），导入将整单替换当前用例；任一行格式错误会整单拒绝并报行号。</p>
+                <p class="empty-tip">格式与导出一致（UTF-8 编码的四列 CSV），导入将整单替换当前用例；任一行格式错误会整单拒绝并报行号。提交导入后页面回到上次保存的状态，即使导入被拦截，未保存的修改也不会恢复。</p>
             </form>
-            <form class="create-run-form" method="post"
-                action="{{ url_for('create_test_run', project_id=project['id']) }}">
-                <button class="secondary" type="submit">创建执行批次</button>
-                <p class="empty-tip">保存当前已保存用例的快照，历史批次不会被后续修改覆盖。创建批次包含全部用例，与当前筛选无关。</p>
-            </form>
-            {% endif %}
         </section>
         {% endif %}
 
@@ -210,7 +210,7 @@ form.addEventListener('submit', function () {
     if (importForm) {
         importForm.addEventListener('submit', function (event) {
             if (!dirty) return;
-            if (!window.confirm('用例有尚未保存的修改，导入将整单替换并丢失这些修改。确定导入？')) {
+            if (!window.confirm('用例有尚未保存的修改，提交导入后这些修改将丢失；即使导入被拦截也无法恢复。确定继续？')) {
                 event.preventDefault();
             } else {
                 dirty = false;

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>页面出错 · 测例工坊</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <a href="#main-content" class="skip-link">跳到主内容</a>
+    <div class="page-shell">
+        <nav class="main-nav">
+            <a href="{{ url_for('index') }}">返回首页</a>
+            <a href="{{ url_for('api_test') }}">接口测试</a>
+        </nav>
+
+        <main id="main-content" tabindex="-1">
+            <header class="hero">
+                <span class="eyebrow">SERVER ERROR</span>
+                <h1>页面出错了</h1>
+                <p>服务器处理这次请求时遇到问题，请返回重试；如果反复出现，请记录当时的操作步骤。</p>
+            </header>
+        </main>
+        <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
+    </div>
+</body>
+</html>
