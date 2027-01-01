@@ -275,6 +275,10 @@ select:focus {
     outline-offset: 2px;
 }
 
+/* 跳转后主内容区不显示长焦点框，避免整圈描边。 */
+#main-content:focus,
+#main-content:focus-visible { outline: none; }
+
 /* 跳到主内容链接：默认隐藏，键盘聚焦时显现。 */
 .skip-link {
     position: absolute;
@@ -911,4 +915,5 @@ footer {
     .run-table th, .run-table td { padding: 6px; }
     .skip-link { display: none !important; }
     .notice:focus, .notice:focus-visible { outline: none !important; box-shadow: none !important; }
+    *:focus, *:focus-visible { outline: none !important; box-shadow: none !important; }
 }

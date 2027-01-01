@@ -116,7 +116,7 @@
 <script>
 // 提交后焦点移到提示信息，避免回到页首反复 Tab；只聚焦提交后出现的提示，排除常驻说明。
 (function () {
-    const notices = document.querySelectorAll('.notice[role="alert"], .notice[role="status"]');
+    const notices = document.querySelectorAll('.notice[role="alert"]');
     if (!notices.length) return;
     notices.forEach(function (n) { n.tabIndex = -1; });
     notices[0].focus();

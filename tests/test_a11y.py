@@ -11,6 +11,7 @@ TEMPLATES_LIST = [
     "api.html",
     "defect_form.html",
     "report.html",
+    "404.html",
 ]
 
 FOCUS_TEMPLATES = [
@@ -50,17 +51,21 @@ def test_skip_link_and_main_target_in_all_templates():
         assert main_pos > nav_pos, f"{name} main 目标不在导航之后"
 
 
-def test_run_page_focus_excludes_note():
+def test_run_page_focus_selects_only_alert():
     html = _read(TEMPLATES / "run.html")
-    assert '.notice[role="alert"], .notice[role="status"]' in html
+    assert '.notice[role="alert"]' in html
+    assert '.notice[role="status"]' not in html
     assert "document.querySelector('.notice')" not in html
+    # 发布结论是常驻说明，改成 note，不会被焦点脚本选中
+    assert 'role="status"' not in html
 
 
 def test_submit_focuses_notice():
     for name in FOCUS_TEMPLATES:
         html = _read(TEMPLATES / name)
         assert "notices[0].focus()" in html, f"{name} 提交后未聚焦提示"
-        assert 'role="alert"], .notice[role="status"]' in html, f"{name} 未排除常驻说明"
+        assert '.notice[role="alert"]' in html, f"{name} 选择器错误"
+        assert '.notice[role="status"]' not in html, f"{name} 仍选中 status"
 
 
 def test_fixed_status_is_blue():
@@ -80,3 +85,10 @@ def test_print_hides_skip_link_and_focus():
     assert ".skip-link { display: none !important; }" in print_block
     assert ".notice:focus, .notice:focus-visible" in print_block
     assert "box-shadow: none !important" in print_block
+    assert "*:focus, *:focus-visible" in print_block
+
+
+def test_main_content_has_no_focus_ring():
+    css = _read(STYLE)
+    assert "#main-content:focus" in css
+    assert "#main-content:focus-visible" in css
