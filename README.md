@@ -66,6 +66,7 @@ python -m pytest -q
 
 浏览器测试（Playwright）：缺少 playwright 包或浏览器时，本地会跳过；设 `CI=1` 时，两种情况都会直接报错（CI 必须运行浏览器测试）。
 CI：每次推送到 main（或提交 PR），GitHub Actions 自动安装依赖与 Chromium 并跑全量测试，状态见上方徽章。
+
 ## MCP 接入
 
 项目自带 MCP Server（`mcp_server.py`），可在支持 MCP 的 AI 客户端（Claude Desktop、Cursor 等）里直接调用：生成用例、列项目、查用例明细、查缺陷、拿执行报告。
@@ -82,3 +83,4 @@ CI：每次推送到 main（或提交 PR），GitHub Actions 自动安装依赖�
 ```
 
 数据默认与网页版共用同一 SQLite；可用环境变量 `MCP_DATABASE` 指向独立副本。生成工具按 `.env` 的 `DASHSCOPE_API_KEY` 调用百炼，或设 `AI_TESTCASE_MOCK=1` 走 mock。
+注意：网页的登录门禁管不到 MCP——MCP 是本机进程，能启动它的人本就能直接读数据库。HTTPS 部署时设 `SESSION_COOKIE_SECURE=1` 打开会话 Cookie 的 Secure 标记。

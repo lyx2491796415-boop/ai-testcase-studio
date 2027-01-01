@@ -21,6 +21,7 @@
 
             <section class="panel">
                 <form method="post" action="{{ url_for('login', next=request.args.get('next', '')) }}">
+                    <input type="hidden" name="csrf_token" value="{{ session['csrf_token'] }}">
                     <label class="defect-field">账号
                         <input name="username" value="{{ username or '' }}" required autocomplete="username">
                     </label>

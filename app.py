@@ -193,6 +193,9 @@ def create_app(test_config=None):
         # 配置 APP_PASSWORD 即启用单用户登录门禁；未配置时开放访问（本地开发模式）。
         APP_USERNAME=os.getenv("APP_USERNAME", "admin"),
         APP_PASSWORD=os.getenv("APP_PASSWORD"),
+        # 会话 Cookie 加固：SameSite 缓解 CSRF；HTTPS 部署时用 SESSION_COOKIE_SECURE=1 打开。
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE") == "1",
     )
     if test_config:
         app.config.update(test_config)
@@ -204,16 +207,23 @@ def create_app(test_config=None):
     # 门禁启用且未显式配置密钥时，自动生成强密钥并持久化到 instance 目录，
     # 避免沿用公开默认值导致会话可被伪造；重启后会话仍有效。
     # 注意先确保 instance 目录存在：DATABASE 可指向 tmp 等外部路径，此时没人建它。
-    if app.config.get("APP_PASSWORD") and not os.getenv("FLASK_SECRET_KEY"):
+    # 仅当密钥仍是公开默认值时才自动生成：显式传入的 SECRET_KEY 不被覆盖。
+    if (
+        app.config.get("APP_PASSWORD")
+        and app.config["SECRET_KEY"] == "local-development-only"
+    ):
         os.makedirs(app.instance_path, exist_ok=True)
         key_file = os.path.join(app.instance_path, "secret_key")
-        if os.path.exists(key_file):
+        try:
+            key = secrets.token_urlsafe(32)
+            # 独占方式创建并限制权限（0o600），避免竞态覆盖与越权读取。
+            fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(key)
+            app.config["SECRET_KEY"] = key
+        except FileExistsError:
             with open(key_file, encoding="utf-8") as handle:
                 app.config["SECRET_KEY"] = handle.read().strip()
-        else:
-            app.config["SECRET_KEY"] = secrets.token_urlsafe(32)
-            with open(key_file, "w", encoding="utf-8") as handle:
-                handle.write(app.config["SECRET_KEY"])
 
     with app.app_context():
         init_db()
@@ -238,6 +248,10 @@ def create_app(test_config=None):
         if request.endpoint in ("static", "favicon", "login", "logout"):
             return None
         if session.get("authenticated"):
+            # 退出时记录吊销时刻：在此之前登录的会话（含被重放的旧 Cookie）一律失效。
+            if session.get("issued_at", 0) <= app.config.get("SESSION_REVOKED_BEFORE", 0):
+                session.clear()
+                return redirect(url_for("login", next=request.full_path))
             return None
         return redirect(url_for("login", next=request.full_path))
 
@@ -246,27 +260,67 @@ def create_app(test_config=None):
         error = None
         username_echo = None
         if request.method == "POST":
-            username = request.form.get("username", "").strip()
-            password = request.form.get("password", "")
-            expected_password = app.config.get("APP_PASSWORD") or ""
-            username_ok = hmac.compare_digest(username, app.config["APP_USERNAME"])
-            password_ok = hmac.compare_digest(password, expected_password)
-            if username_ok and password_ok:
-                session["authenticated"] = True
-                # 只允许站内相对路径回跳：拒绝协议相对 //、反斜杠与控制字符（纵深防御）。
-                next_url = request.args.get("next") or url_for("index")
-                has_control_char = any(ord(ch) < 32 for ch in next_url)
-                unsafe = next_url.startswith("//") or "\\" in next_url or has_control_char
-                if not next_url.startswith("/") or unsafe:
-                    next_url = url_for("index")
-                return redirect(next_url)
-            error = "账号或密码不正确。"
-            username_echo = username
+            # CSRF 防护：表单令牌必须与登录页发放的会话令牌一致，外站直发 POST 直接拒绝。
+            form_token = request.form.get("csrf_token", "")
+            session_token = session.get("csrf_token", "")
+            if not (
+                form_token
+                and hmac.compare_digest(
+                    form_token.encode("utf-8"), session_token.encode("utf-8")
+                )
+            ):
+                error = "页面已过期，请从登录页重新提交。"
+            else:
+                username = request.form.get("username", "").strip()
+                password = request.form.get("password", "")
+                failures = app.config.setdefault("LOGIN_FAILURES", {})
+                now = time.time()
+                count, last = failures.get(username, (0, 0.0))
+                if count >= 5 and now - last < 300:
+                    # 简易限频：同一账号 5 分钟内连续失败 5 次后暂时拒绝，缓解公网爆破。
+                    error = "尝试次数过多，请 5 分钟后再试。"
+                    username_echo = username
+                else:
+                    expected_user = app.config["APP_USERNAME"].encode("utf-8")
+                    expected_password = (app.config.get("APP_PASSWORD") or "").encode(
+                        "utf-8"
+                    )
+                    username_ok = hmac.compare_digest(
+                        username.encode("utf-8"), expected_user
+                    )
+                    password_ok = hmac.compare_digest(
+                        password.encode("utf-8"), expected_password
+                    )
+                    if username_ok and password_ok:
+                        # 防会话固定：登录成功前清空旧会话，并记录登录时刻供吊销比对。
+                        session.clear()
+                        session["authenticated"] = True
+                        session["issued_at"] = time.time()
+                        failures.pop(username, None)
+                        # 只允许站内相对路径回跳：拒绝协议相对 //、反斜杠与控制字符。
+                        next_url = request.args.get("next") or url_for("index")
+                        has_control_char = any(ord(ch) < 32 for ch in next_url)
+                        unsafe = (
+                            next_url.startswith("//")
+                            or "\\" in next_url
+                            or has_control_char
+                        )
+                        if not next_url.startswith("/") or unsafe:
+                            next_url = url_for("index")
+                        return redirect(next_url)
+                    failures[username] = (count + 1, now)
+                    error = "账号或密码不正确。"
+                    username_echo = username
+        else:
+            # 每次进入登录页都确保有 CSRF 令牌。
+            session.setdefault("csrf_token", secrets.token_urlsafe(16))
         return render_template("login.html", error=error, username=username_echo)
 
     @app.get("/logout")
     def logout():
-        session.pop("authenticated", None)
+        # 记录吊销时刻：退出前的登录会话连同旧 Cookie 一并失效，防重放。
+        app.config["SESSION_REVOKED_BEFORE"] = time.time()
+        session.clear()
         return redirect(url_for("login"))
 
     @app.errorhandler(404)
@@ -285,7 +339,11 @@ def create_app(test_config=None):
             return render_template("500.html"), 500
         except Exception:
             # 500 页自身渲染失败（如模板缺失）时兜底返回纯文本，不再抛第二次错。
-            return "页面出错了，请返回重试。", 500
+            return (
+                "页面出错了，请返回重试。",
+                500,
+                {"Content-Type": "text/plain; charset=utf-8"},
+            )
 
     @app.get("/")
     def index():

@@ -112,6 +112,11 @@ def _list_defects(project_id):
     app = get_app()
     with app.app_context():
         db = get_db()
+        project = db.execute(
+            "SELECT id FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        if project is None:
+            return f"项目 #{project_id} 不存在。"
         status_labels = {"open": "待处理", "fixed": "已修复", "closed": "已关闭"}
         defects = db.execute(
             "SELECT id, title, status FROM defects WHERE project_id = ? ORDER BY id DESC",
@@ -174,7 +179,7 @@ def _get_run_report(project_id):
 
 
 @mcp.tool()
-def generate_testcases(requirement: str) -> str:
+def generate_testcases(requirement: str = "") -> str:
     """按功能需求生成测试用例并保存为新项目。返回项目编号与用例清单。"""
     return _generate_testcases(requirement)
 

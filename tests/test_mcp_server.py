@@ -30,7 +30,7 @@ def test_generate_creates_project_and_list_roundtrip(isolated_env):
 
 def test_missing_project_and_empty_lists(isolated_env):
     assert "不存在" in mcp_server._get_project_cases(99)
-    assert "还没有缺陷" in mcp_server._list_defects(99)
+    assert "不存在" in mcp_server._list_defects(99)
     assert "还没有项目" in mcp_server._list_projects()
 
 
