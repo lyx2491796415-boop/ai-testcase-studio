@@ -51,6 +51,16 @@ def test_skip_link_and_main_target_in_all_templates():
         assert main_pos > nav_pos, f"{name} main 目标不在导航之后"
 
 
+def test_404_main_contains_hero_not_footer():
+    html = _read(TEMPLATES / "404.html")
+    main_pos = html.find('id="main-content"')
+    hero_pos = html.find('class="hero"')
+    footer_pos = html.find("<footer>")
+    assert main_pos != -1 and hero_pos != -1 and footer_pos != -1
+    assert hero_pos > main_pos, "404 标题应在 main 内"
+    assert footer_pos > hero_pos, "404 页脚应在标题之后"
+
+
 def test_run_page_focus_selects_only_alert():
     html = _read(TEMPLATES / "run.html")
     assert '.notice[role="alert"]' in html
@@ -68,6 +78,13 @@ def test_submit_focuses_notice():
         assert '.notice[role="status"]' not in html, f"{name} 仍选中 status"
 
 
+def test_multiple_notices_describedby():
+    for name in FOCUS_TEMPLATES:
+        html = _read(TEMPLATES / name)
+        assert "aria-describedby" in html, f"{name} 多条提示未加 aria-describedby"
+        assert "notice-extra-" in html, f"{name} 缺少动态 id"
+
+
 def test_fixed_status_is_blue():
     css = _read(STYLE)
     assert ".tag-fixed" in css
@@ -83,12 +100,13 @@ def test_print_hides_skip_link_and_focus():
     css = _read(STYLE)
     print_block = css.split("@media print")[1]
     assert ".skip-link { display: none !important; }" in print_block
-    assert ".notice:focus, .notice:focus-visible" in print_block
-    assert "box-shadow: none !important" in print_block
-    assert "*:focus, *:focus-visible" in print_block
+    assert ".notice:focus, .notice:focus-visible { outline: none !important; box-shadow: none !important; }" in print_block
+    assert "*:focus, *:focus-visible { outline: none !important; box-shadow: none !important; }" in print_block
+    assert "textarea:focus, input:focus, select:focus" in print_block
+    assert "border-color: rgba(22, 36, 45, 0.55) !important;" in print_block
 
 
 def test_main_content_has_no_focus_ring():
     css = _read(STYLE)
     assert "#main-content:focus" in css
-    assert "#main-content:focus-visible" in css
+    assert "#main-content:focus-visible { outline: none; }" in css

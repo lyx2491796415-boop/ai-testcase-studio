@@ -119,6 +119,11 @@
     const notices = document.querySelectorAll('.notice[role="alert"]');
     if (!notices.length) return;
     notices.forEach(function (n) { n.tabIndex = -1; });
+    if (notices.length > 1) {
+        const rest = Array.from(notices).slice(1);
+        rest.forEach(function (n, i) { if (!n.id) n.id = 'notice-extra-' + i; });
+        notices[0].setAttribute('aria-describedby', rest.map(function (n) { return n.id; }).join(' '));
+    }
     notices[0].focus();
 })();
 </script>

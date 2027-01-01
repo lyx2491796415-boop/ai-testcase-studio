@@ -10,20 +10,19 @@
 <body>
     <a href="#main-content" class="skip-link">跳到主内容</a>
     <div class="page-shell">
-        <header class="hero">
-            <span class="eyebrow">NOT FOUND</span>
-            <h1>页面不存在或地址有误</h1>
-            <p>链接中的编号可能不存在或格式不对，请检查后再试。</p>
-        </header>
         <nav class="main-nav">
             <a href="{{ url_for('index') }}">返回首页</a>
             <a href="{{ url_for('api_test') }}">接口测试</a>
         </nav>
 
         <main id="main-content" tabindex="-1">
-
+            <header class="hero">
+                <span class="eyebrow">NOT FOUND</span>
+                <h1>页面不存在或地址有误</h1>
+                <p>链接中的编号可能不存在或格式不对，请检查后再试。</p>
+            </header>
+        </main>
         <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
-    </main>
     </div>
 </body>
 </html>
