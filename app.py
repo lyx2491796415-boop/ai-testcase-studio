@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import sys
 import time
@@ -200,6 +201,18 @@ def create_app(test_config=None):
     if database_dir:
         os.makedirs(database_dir, exist_ok=True)
 
+    # 门禁启用且未显式配置密钥时，自动生成强密钥并持久化到 instance 目录，
+    # 避免沿用公开默认值导致会话可被伪造；重启后会话仍有效。
+    if app.config.get("APP_PASSWORD") and not os.getenv("FLASK_SECRET_KEY"):
+        key_file = os.path.join(app.instance_path, "secret_key")
+        if os.path.exists(key_file):
+            with open(key_file, encoding="utf-8") as handle:
+                app.config["SECRET_KEY"] = handle.read().strip()
+        else:
+            app.config["SECRET_KEY"] = secrets.token_urlsafe(32)
+            with open(key_file, "w", encoding="utf-8") as handle:
+                handle.write(app.config["SECRET_KEY"])
+
     with app.app_context():
         init_db()
 
@@ -229,6 +242,7 @@ def create_app(test_config=None):
     @app.route("/login", methods=("GET", "POST"))
     def login():
         error = None
+        username_echo = None
         if request.method == "POST":
             username = request.form.get("username", "").strip()
             password = request.form.get("password", "")
@@ -237,13 +251,16 @@ def create_app(test_config=None):
             password_ok = hmac.compare_digest(password, expected_password)
             if username_ok and password_ok:
                 session["authenticated"] = True
-                # 只允许站内相对路径回跳，拒绝 //evil 等开放重定向。
+                # 只允许站内相对路径回跳：拒绝协议相对 //、反斜杠与控制字符（纵深防御）。
                 next_url = request.args.get("next") or url_for("index")
-                if not next_url.startswith("/") or next_url.startswith("//"):
+                has_control_char = any(ord(ch) < 32 for ch in next_url)
+                unsafe = next_url.startswith("//") or "\\" in next_url or has_control_char
+                if not next_url.startswith("/") or unsafe:
                     next_url = url_for("index")
                 return redirect(next_url)
             error = "账号或密码不正确。"
-        return render_template("login.html", error=error)
+            username_echo = username
+        return render_template("login.html", error=error, username=username_echo)
 
     @app.get("/logout")
     def logout():

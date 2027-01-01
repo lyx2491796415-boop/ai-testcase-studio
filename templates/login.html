@@ -17,12 +17,12 @@
                 <p>本站已开启访问门禁，请输入账号密码后继续。</p>
             </header>
 
-            {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+            {% if error %}<div class="notice error" role="alert" tabindex="-1">{{ error }}</div>{% endif %}
 
             <section class="panel">
                 <form method="post" action="{{ url_for('login', next=request.args.get('next', '')) }}">
                     <label class="defect-field">账号
-                        <input name="username" required autocomplete="username">
+                        <input name="username" value="{{ username or '' }}" required autocomplete="username">
                     </label>
                     <label class="defect-field">密码
                         <input name="password" type="password" required autocomplete="current-password">
@@ -35,5 +35,12 @@
         </main>
         <footer>AI 负责起草，你负责判断。每一条用例都应经过人工复核。</footer>
     </div>
+<script>
+// 登录失败时焦点落到错误提示，键盘与读屏用户不用重找；账号已回显，只需补密码。
+(function () {
+    const notice = document.querySelector('.notice[role="alert"]');
+    if (notice) notice.focus();
+})();
+</script>
 </body>
 </html>
