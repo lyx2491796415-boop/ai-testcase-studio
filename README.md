@@ -33,11 +33,13 @@ python app.py
 
 访问 http://127.0.0.1:5000 。`python app.py` 会开启 Flask 调试模式，仅用于本地开发。
 
-生产或接入 WSGI 服务时使用 `app:create_app()`（模块级 `app` 已移除）：
+开发时换端口：
 
 ```bash
-flask --app app run --port 5000
+flask --app 'app:create_app()' run --port 5003
 ```
+
+`flask` 命令仅用于开发调试；生产环境应把 `app:create_app()` 交给 WSGI 服务器（如 gunicorn、waitress）托管。
 
 ## 测试
 
@@ -45,4 +47,4 @@ flask --app app run --port 5000
 python -m pytest -q
 ```
 
-浏览器测试（Playwright）在未安装浏览器时本地自动跳过，CI 环境（`CI=1`）必须运行。
+浏览器测试（Playwright）：未安装 playwright 包时整个模块跳过；装了包但没装浏览器时本地自动跳过，设 `CI=1` 会直接报错（CI 必须运行浏览器测试）。
