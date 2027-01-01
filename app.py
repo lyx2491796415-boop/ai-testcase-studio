@@ -191,7 +191,9 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
-    os.makedirs(app.instance_path, exist_ok=True)
+    database_dir = os.path.dirname(app.config["DATABASE"])
+    if database_dir:
+        os.makedirs(database_dir, exist_ok=True)
 
     with app.app_context():
         init_db()

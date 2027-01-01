@@ -4,7 +4,7 @@
 
 ## 功能
 
-- 输入需求，调用通义千问生成测试用例（未配置 Key 时可走 mock）
+- 输入需求，调用通义千问生成测试用例（显式设置 `AI_TESTCASE_MOCK=1` 时走 mock）
 - 用例复核、编辑、导出 CSV、整单导入
 - 创建执行批次、录入通过/失败/阻塞结果
 - 失败用例登记缺陷，复测通过后关闭
@@ -21,7 +21,9 @@ python -m playwright install chromium
 
 ## 配置
 
-复制 `.env.example` 为 `.env`，填入 `DASHSCOPE_API_KEY`。未配置时设置 `AI_TESTCASE_MOCK=1` 走 mock 生成。
+复制 `.env.example` 为 `.env`，填入 `DASHSCOPE_API_KEY`。
+
+未配置 Key 时必须显式设置 `AI_TESTCASE_MOCK=1` 才走 mock 生成；什么都不配时生成用例会返回 400。
 
 ## 运行
 
@@ -29,7 +31,13 @@ python -m playwright install chromium
 python app.py
 ```
 
-访问 http://127.0.0.1:5000 。
+访问 http://127.0.0.1:5000 。`python app.py` 会开启 Flask 调试模式，仅用于本地开发。
+
+生产或接入 WSGI 服务时使用 `app:create_app()`（模块级 `app` 已移除）：
+
+```bash
+flask --app app run --port 5000
+```
 
 ## 测试
 

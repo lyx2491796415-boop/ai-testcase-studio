@@ -3,9 +3,16 @@ import threading
 
 import pytest
 
-pytest.importorskip("playwright.sync_api")
-from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import sync_playwright
+try:
+    from playwright.sync_api import Error as PlaywrightError
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    if os.getenv("CI"):
+        raise ImportError(
+            "CI 必须运行浏览器测试，请先安装 playwright：pip install playwright"
+        )
+    pytest.skip("未安装 playwright，本地跳过浏览器测试", allow_module_level=True)
+
 from werkzeug.serving import make_server
 
 from app import create_app
@@ -30,6 +37,8 @@ def live_server(tmp_path_factory):
     finally:
         server.shutdown()
         server.server_close()
+        if db_path.exists():
+            db_path.unlink()
 
 
 @pytest.fixture(scope="module")
